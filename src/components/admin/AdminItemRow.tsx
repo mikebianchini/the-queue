@@ -185,185 +185,9 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
               </p>
             </div>
           </button>
-
-          {expanded && (
-            <div
-              className="mt-3 space-y-3 rounded-[18px] p-4"
-              style={{
-                backgroundColor: 'var(--glass-subtle)',
-                border: '1px solid var(--border-hairline)',
-              }}
-            >
-              <div
-                className="text-[10px] font-semibold uppercase tracking-[0.06em]"
-                style={{ color: 'var(--text-tertiary)' }}
-              >
-                Conversation
-              </div>
-
-              <div className="space-y-2.5">
-                {/* Original Client Note */}
-                <div className="flex flex-col items-start">
-                  <div
-                    className="max-w-[88%] rounded-[16px] rounded-bl-[5px] px-3.5 py-2 text-[13px] leading-relaxed"
-                    style={{
-                      backgroundColor: 'var(--glass-surface-strong)',
-                      color: 'var(--text-primary)',
-                      border: '1px solid var(--border-hairline)',
-                    }}
-                  >
-                    <p className="whitespace-pre-wrap">{item.rawInput}</p>
-                  </div>
-                  <span
-                    className="mt-0.5 px-1 text-[10px]"
-                    style={{ color: 'var(--text-tertiary)' }}
-                  >
-                    {workspace?.name ?? item.workspaceSlug} · Original note
-                  </span>
-                </div>
-
-                {/* Follow-up notes */}
-                {notes.map((note) => {
-                  const isBuilder = note.author === 'builder';
-                  const hasImageOnly = Boolean(note.imageUrl && !note.body);
-                  return (
-                    <div
-                      key={note.id}
-                      className={`animate-row-in flex flex-col ${isBuilder ? 'items-end' : 'items-start'}`}
-                    >
-                      <div
-                        className={`max-w-[88%] overflow-hidden text-[13px] leading-relaxed ${
-                          isBuilder
-                            ? 'rounded-[16px] rounded-br-[5px]'
-                            : 'rounded-[16px] rounded-bl-[5px]'
-                        } ${hasImageOnly ? 'p-1.5' : 'px-3.5 py-2'}`}
-                        style={
-                          isBuilder
-                            ? {
-                                backgroundColor: 'var(--accent-ink)',
-                                color: 'var(--accent-ink-fg)',
-                              }
-                            : {
-                                backgroundColor: 'var(--glass-surface-strong)',
-                                color: 'var(--text-primary)',
-                                border: '1px solid var(--border-hairline)',
-                              }
-                        }
-                      >
-                        {note.imageUrl && (
-                          <img
-                            src={note.imageUrl}
-                            alt="Note attachment"
-                            className={`max-h-48 w-full rounded-[12px] object-cover ${
-                              note.body ? 'mb-1.5' : ''
-                            }`}
-                          />
-                        )}
-                        {note.body && <p className="whitespace-pre-wrap">{note.body}</p>}
-                      </div>
-                      <span
-                        className="mt-0.5 px-1 text-[10px]"
-                        style={{ color: 'var(--text-tertiary)' }}
-                      >
-                        {note.authorName}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {item.screenshotUrl && (
-                <img
-                  src={item.screenshotUrl}
-                  alt="Client attachment"
-                  className="max-h-56 rounded-xl object-contain"
-                />
-              )}
-
-              {replyImage && (
-                <div className="inline-flex items-center gap-2 rounded-xl p-1"
-                  style={{
-                    backgroundColor: 'var(--glass-surface-strong)',
-                    border: '1px solid var(--border-hairline)',
-                  }}
-                >
-                  <img
-                    src={replyImage}
-                    alt="Reply attachment preview"
-                    className="h-11 w-11 rounded-lg object-cover"
-                  />
-                  <button
-                    type="button"
-                    aria-label="Remove attached image"
-                    onClick={() => setReplyImage(null)}
-                    className="mr-1 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full"
-                    style={{
-                      backgroundColor: 'var(--glass-subtle)',
-                      color: 'var(--text-secondary)',
-                    }}
-                  >
-                    <X size={12} />
-                  </button>
-                </div>
-              )}
-
-              {/* Builder Reply Input */}
-              <form
-                onSubmit={handleBuilderReply}
-                className="flex items-center gap-1.5 rounded-full px-1.5 py-1"
-                style={{
-                  backgroundColor: 'var(--glass-surface-strong)',
-                  border: '1px solid var(--border-hairline)',
-                }}
-              >
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  aria-label="Attach image to reply"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={isReplying}
-                  className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full transition-opacity hover:opacity-80 disabled:opacity-40"
-                  style={{ color: 'var(--text-secondary)' }}
-                >
-                  <Camera size={15} strokeWidth={1.9} />
-                </button>
-                <input
-                  type="text"
-                  value={replyText}
-                  onChange={(e) => setReplyText(e.target.value)}
-                  placeholder="Reply to client..."
-                  disabled={isReplying}
-                  className="min-w-0 flex-1 bg-transparent py-1 pl-1 text-[13px] outline-none placeholder:opacity-55"
-                  style={{ color: 'var(--text-primary)' }}
-                />
-                <button
-                  type="submit"
-                  aria-label="Send reply"
-                  disabled={(!replyText.trim() && !replyImage) || isReplying}
-                  className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full disabled:opacity-25"
-                  style={{
-                    backgroundColor: 'var(--accent-ink)',
-                    color: 'var(--accent-ink-fg)',
-                  }}
-                >
-                  {isReplying ? (
-                    <Loader2 size={13} className="animate-spin" />
-                  ) : (
-                    <ArrowUp size={14} strokeWidth={2.4} />
-                  )}
-                </button>
-              </form>
-            </div>
-          )}
         </div>
 
-        {/* Right: Status Segmented Control + Quote + Copy Prompt */}
+        {/* Right: Status Segmented Control + Copy Prompt */}
         <div className="flex flex-wrap items-center gap-2.5 lg:flex-col lg:items-end">
           {/* Status Toggle */}
           <div className="liquid-glass-well inline-flex rounded-full p-[3px]">
@@ -458,6 +282,192 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Full-width Conversation Drawer */}
+      {expanded && (
+        <div
+          className="mt-4 space-y-3 rounded-[18px] p-4"
+          style={{
+            backgroundColor: 'var(--glass-subtle)',
+            border: '1px solid var(--border-hairline)',
+          }}
+        >
+          <div className="flex items-center justify-between">
+            <span
+              className="text-[10px] font-semibold uppercase tracking-[0.06em]"
+              style={{ color: 'var(--text-tertiary)' }}
+            >
+              Conversation
+            </span>
+            <span
+              className="text-[11px] tabular-nums"
+              style={{ color: 'var(--text-tertiary)' }}
+            >
+              {notes.length + 1} {notes.length === 0 ? 'note' : 'notes'}
+            </span>
+          </div>
+
+          <div className="space-y-2.5">
+            {/* Original Client Note */}
+            <div className="flex flex-col items-start">
+              <div
+                className="max-w-[78%] rounded-[16px] rounded-bl-[5px] px-3.5 py-2 text-[13px] leading-relaxed"
+                style={{
+                  backgroundColor: 'var(--glass-surface-strong)',
+                  color: 'var(--text-primary)',
+                  border: '1px solid var(--border-hairline)',
+                }}
+              >
+                <p className="whitespace-pre-wrap">{item.rawInput}</p>
+              </div>
+              <span
+                className="mt-1 px-1 text-[10px]"
+                style={{ color: 'var(--text-tertiary)' }}
+              >
+                {workspace?.name ?? item.workspaceSlug} · Original note
+              </span>
+            </div>
+
+            {/* Follow-up notes */}
+            {notes.map((note) => {
+              const isBuilder = note.author === 'builder';
+              const hasImageOnly = Boolean(note.imageUrl && !note.body);
+              return (
+                <div
+                  key={note.id}
+                  className={`animate-row-in flex flex-col ${isBuilder ? 'items-end' : 'items-start'}`}
+                >
+                  <div
+                    className={`max-w-[78%] overflow-hidden text-[13px] leading-relaxed ${
+                      isBuilder
+                        ? 'rounded-[16px] rounded-br-[5px]'
+                        : 'rounded-[16px] rounded-bl-[5px]'
+                    } ${hasImageOnly ? 'p-1.5' : 'px-3.5 py-2'}`}
+                    style={
+                      isBuilder
+                        ? {
+                            backgroundColor: 'var(--accent-ink)',
+                            color: 'var(--accent-ink-fg)',
+                          }
+                        : {
+                            backgroundColor: 'var(--glass-surface-strong)',
+                            color: 'var(--text-primary)',
+                            border: '1px solid var(--border-hairline)',
+                          }
+                    }
+                  >
+                    {note.imageUrl && (
+                      <img
+                        src={note.imageUrl}
+                        alt="Note attachment"
+                        className={`max-h-48 w-full rounded-[12px] object-cover ${
+                          note.body ? 'mb-1.5' : ''
+                        }`}
+                      />
+                    )}
+                    {note.body && <p className="whitespace-pre-wrap">{note.body}</p>}
+                  </div>
+                  <span
+                    className="mt-1 px-1 text-[10px]"
+                    style={{ color: 'var(--text-tertiary)' }}
+                  >
+                    {note.authorName}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+
+          {item.screenshotUrl && (
+            <img
+              src={item.screenshotUrl}
+              alt="Client attachment"
+              className="max-h-56 rounded-xl object-contain"
+            />
+          )}
+
+          {replyImage && (
+            <div
+              className="inline-flex items-center gap-2 rounded-xl p-1"
+              style={{
+                backgroundColor: 'var(--glass-surface-strong)',
+                border: '1px solid var(--border-hairline)',
+              }}
+            >
+              <img
+                src={replyImage}
+                alt="Reply attachment preview"
+                className="h-11 w-11 rounded-lg object-cover"
+              />
+              <button
+                type="button"
+                aria-label="Remove attached image"
+                onClick={() => setReplyImage(null)}
+                className="mr-1 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full"
+                style={{
+                  backgroundColor: 'var(--glass-subtle)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <X size={12} />
+              </button>
+            </div>
+          )}
+
+          {/* Builder Reply Input */}
+          <form
+            onSubmit={handleBuilderReply}
+            className="flex items-center gap-1.5 rounded-full px-1.5 py-1"
+            style={{
+              backgroundColor: 'var(--glass-surface-strong)',
+              border: '1px solid var(--border-hairline)',
+            }}
+          >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleFileChange}
+              className="hidden"
+            />
+            <button
+              type="button"
+              aria-label="Attach image to reply"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isReplying}
+              className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full transition-opacity hover:opacity-80 disabled:opacity-40"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              <Camera size={15} strokeWidth={1.9} />
+            </button>
+            <input
+              type="text"
+              value={replyText}
+              onChange={(e) => setReplyText(e.target.value)}
+              placeholder="Reply to client..."
+              disabled={isReplying}
+              className="min-w-0 flex-1 bg-transparent py-1 pl-1 text-[13px] outline-none placeholder:opacity-55"
+              style={{ color: 'var(--text-primary)' }}
+            />
+            <button
+              type="submit"
+              aria-label="Send reply"
+              disabled={(!replyText.trim() && !replyImage) || isReplying}
+              className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full disabled:opacity-25"
+              style={{
+                backgroundColor: 'var(--accent-ink)',
+                color: 'var(--accent-ink-fg)',
+              }}
+            >
+              {isReplying ? (
+                <Loader2 size={13} className="animate-spin" />
+              ) : (
+                <ArrowUp size={14} strokeWidth={2.4} />
+              )}
+            </button>
+          </form>
+        </div>
+      )}
     </article>
   );
 };
