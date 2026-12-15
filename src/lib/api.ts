@@ -371,6 +371,29 @@ export async function fetchWorkspaceClaudeStatus(
   }
 }
 
+export async function saveWorkspaceClaudeConfig(
+  slug: string,
+  config: {
+    claudeFireUrl?: string | null;
+    claudeFireToken?: string | null;
+    mcpKey?: string | null;
+  },
+): Promise<WorkspaceClaudeStatus> {
+  const res = await fetch(
+    `${API_BASE}/api/workspaces/${encodeURIComponent(slug)}/claude-config`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(config),
+    },
+  );
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return (await res.json()) as WorkspaceClaudeStatus;
+}
+
 export async function importWorkspaceBrandApi(params: {
   websiteUrl?: string;
   githubRepo?: string;

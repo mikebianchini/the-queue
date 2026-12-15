@@ -715,9 +715,14 @@ export default {
       if (wsStatusMatch && request.method === 'GET') {
         const slug = decodeURIComponent(wsStatusMatch[1]).toLowerCase();
         const existing = await env.DB
-          .prepare('SELECT slug, claude_fire_url FROM workspaces WHERE slug = ?')
+          .prepare('SELECT slug, claude_fire_url, claude_fire_token, mcp_key FROM workspaces WHERE slug = ?')
           .bind(slug)
-          .first<{ slug: string; claude_fire_url: string | null }>();
+          .first<{
+            slug: string;
+            claude_fire_url: string | null;
+            claude_fire_token?: string | null;
+            mcp_key?: string | null;
+          }>();
         if (!existing) {
           return jsonResponse({ error: 'Workspace not found' }, 404, origin);
         }
@@ -726,17 +731,88 @@ export default {
         const envMap = env as unknown as Record<string, unknown>;
         const hasFireUrl = Boolean(existing.claude_fire_url && isClaudeFireUrl(existing.claude_fire_url));
         const hasFireToken =
-          typeof envMap[fireSecretName] === 'string' &&
-          (envMap[fireSecretName] as string).trim().length > 0;
+          (typeof envMap[fireSecretName] === 'string' &&
+            (envMap[fireSecretName] as string).trim().length > 0) ||
+          Boolean(existing.claude_fire_token?.trim());
         const hasMcpKey =
-          typeof envMap[mcpSecretName] === 'string' &&
-          (envMap[mcpSecretName] as string).trim().length > 0;
+          (typeof envMap[mcpSecretName] === 'string' &&
+            (envMap[mcpSecretName] as string).trim().length > 0) ||
+          Boolean(existing.mcp_key?.trim() && existing.mcp_key.trim().length >= 32);
         return jsonResponse(
           {
             slug,
             hasFireUrl,
             hasFireToken,
             hasMcpKey,
+            fireSecretName,
+            mcpSecretName,
+          },
+          200,
+          origin,
+        );
+      }
+
+      // POST /api/workspaces/:slug/claude-config (Save Fire URL, Fire Token, or MCP Key directly from Admin UI)
+      const wsClaudeConfigMatch = url.pathname.match(/^\/api\/workspaces\/([^/]+)\/claude-config$/);
+      if (wsClaudeConfigMatch && request.method === 'POST') {
+        const slug = decodeURIComponent(wsClaudeConfigMatch[1]).toLowerCase();
+        const existing = await env.DB
+          .prepare('SELECT slug, claude_fire_url, claude_fire_token, mcp_key FROM workspaces WHERE slug = ?')
+          .bind(slug)
+          .first<{
+            slug: string;
+            claude_fire_url: string | null;
+            claude_fire_token?: string | null;
+            mcp_key?: string | null;
+          }>();
+        if (!existing) {
+          return jsonResponse({ error: 'Workspace not found' }, 404, origin);
+        }
+        const body = (await request.json()) as {
+          claudeFireUrl?: string | null;
+          claudeFireToken?: string | null;
+          mcpKey?: string | null;
+        };
+
+        const nextFireUrl =
+          body.claudeFireUrl !== undefined
+            ? body.claudeFireUrl?.trim() || null
+            : existing.claude_fire_url;
+        const nextFireToken =
+          body.claudeFireToken !== undefined
+            ? body.claudeFireToken?.trim() || null
+            : (existing.claude_fire_token ?? null);
+        const nextMcpKey =
+          body.mcpKey !== undefined
+            ? body.mcpKey?.trim() || null
+            : (existing.mcp_key ?? null);
+
+        if (nextMcpKey && nextMcpKey.length < 32) {
+          return jsonResponse({ error: 'MCP key must be at least 32 characters' }, 400, origin);
+        }
+
+        await env.DB
+          .prepare(
+            'UPDATE workspaces SET claude_fire_url = ?, claude_fire_token = ?, mcp_key = ? WHERE slug = ?',
+          )
+          .bind(nextFireUrl, nextFireToken, nextMcpKey, slug)
+          .run();
+
+        const fireSecretName = fireTokenSecretName(slug);
+        const mcpSecretName = mcpKeySecretName(slug);
+        const envMap = env as unknown as Record<string, unknown>;
+        return jsonResponse(
+          {
+            slug,
+            hasFireUrl: Boolean(nextFireUrl && isClaudeFireUrl(nextFireUrl)),
+            hasFireToken:
+              (typeof envMap[fireSecretName] === 'string' &&
+                (envMap[fireSecretName] as string).trim().length > 0) ||
+              Boolean(nextFireToken),
+            hasMcpKey:
+              (typeof envMap[mcpSecretName] === 'string' &&
+                (envMap[mcpSecretName] as string).trim().length > 0) ||
+              Boolean(nextMcpKey && nextMcpKey.length >= 32),
             fireSecretName,
             mcpSecretName,
           },
@@ -845,20 +921,23 @@ export default {
       const clientMcpMatch = url.pathname.match(/^\/mcp\/c\/([a-z0-9-]+)\/([^/]+)$/);
       if (clientMcpMatch) {
         const slug = clientMcpMatch[1];
-        const expected = (env as unknown as Record<string, unknown>)[mcpKeySecretName(slug)];
-        // Unknown client, unset key, short key, or wrong key all look the same.
-        if (
-          typeof expected !== 'string' ||
-          expected.trim().length < 32 ||
-          !keysMatch(decodeURIComponent(clientMcpMatch[2]), expected.trim())
-        ) {
+        const ws = await env.DB
+          .prepare('SELECT name, mcp_key FROM workspaces WHERE slug = ?')
+          .bind(slug)
+          .first<{ name: string; mcp_key?: string | null }>();
+        if (!ws) {
           return new Response('Not found', { status: 404 });
         }
-        const ws = await env.DB
-          .prepare('SELECT name FROM workspaces WHERE slug = ?')
-          .bind(slug)
-          .first<{ name: string }>();
-        if (!ws) {
+        const envKey = (env as unknown as Record<string, unknown>)[mcpKeySecretName(slug)];
+        const expected =
+          typeof envKey === 'string' && envKey.trim().length >= 32
+            ? envKey.trim()
+            : (ws.mcp_key?.trim() ?? '');
+        // Unknown client, unset key, short key, or wrong key all look the same.
+        if (
+          expected.length < 32 ||
+          !keysMatch(decodeURIComponent(clientMcpMatch[2]), expected)
+        ) {
           return new Response('Not found', { status: 404 });
         }
         const ownItem = async (id: string) => {
@@ -940,10 +1019,10 @@ export default {
 
         const wsRow = await env.DB
           .prepare(
-            'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo, claude_project_url, claude_fire_url FROM workspaces WHERE slug = ?',
+            'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo, claude_project_url, claude_fire_url, claude_fire_token FROM workspaces WHERE slug = ?',
           )
           .bind(item.workspaceSlug)
-          .first<WorkspaceRow>();
+          .first<WorkspaceRow & { claude_fire_token?: string | null }>();
 
         // For claude_project the text is always built server-side from the stored task,
         // never taken from the request body.
@@ -1004,7 +1083,11 @@ export default {
         if (agent === 'claude_project') {
           const fireUrl = wsRow?.claude_fire_url?.trim();
           const tokenName = fireTokenSecretName(item.workspaceSlug);
-          const token = (env as unknown as Record<string, unknown>)[tokenName];
+          const envToken = (env as unknown as Record<string, unknown>)[tokenName];
+          const token =
+            typeof envToken === 'string' && envToken.trim()
+              ? envToken.trim()
+              : (wsRow?.claude_fire_token?.trim() ?? '');
           const active = await env.DB
             .prepare(
               "SELECT external_url FROM agent_dispatches WHERE item_id = ? AND agent = 'claude_project' AND status = 'dispatched' LIMIT 1",
@@ -1024,15 +1107,15 @@ export default {
           }
           if (!fireUrl || !isClaudeFireUrl(fireUrl)) {
             status = 'failed';
-            errorMsg = 'No valid Claude Fire URL for this client. Add it in Manage Clients.';
-          } else if (typeof token !== 'string' || !token.trim()) {
+            errorMsg = 'No valid Claude Fire URL for this client. Add it in Clients → Claude.';
+          } else if (!token) {
             status = 'failed';
-            errorMsg = `Missing Worker secret. Run \`npx wrangler secret put ${tokenName}\`.`;
+            errorMsg = 'Missing Claude Fire Token. Paste it in Clients → Claude.';
           } else {
             const fireRes = await fetch(fireUrl, {
               method: 'POST',
               headers: {
-                Authorization: `Bearer ${token.trim()}`,
+                Authorization: `Bearer ${token}`,
                 'anthropic-beta': CLAUDE_FIRE_BETA,
                 'anthropic-version': '2023-06-01',
                 'Content-Type': 'application/json',

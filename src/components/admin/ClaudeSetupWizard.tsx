@@ -8,10 +8,10 @@ import {
   Loader2,
   RefreshCw,
   Sparkles,
-  Terminal,
 } from 'lucide-react';
 import {
   fetchWorkspaceClaudeStatus,
+  saveWorkspaceClaudeConfig,
   type WorkspaceClaudeStatus,
 } from '../../lib/api';
 import type { Workspace } from '../../types/queue';
@@ -27,10 +27,6 @@ function generateSecretKey(length = 32): string {
   return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
 }
 
-function shellSingleQuote(value: string): string {
-  return `'${value.replace(/'/g, `'\\''`)}'`;
-}
-
 interface ClaudeSetupWizardProps {
   workspace: Workspace;
   onBack: () => void;
@@ -42,16 +38,16 @@ export const ClaudeSetupWizard: React.FC<ClaudeSetupWizardProps> = ({
   onBack,
   onSaveFireUrl,
 }) => {
-  const envSlug = workspace.slug.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
-  const fireSecretName = `CLAUDE_FIRE_TOKEN_${envSlug}`;
-  const mcpSecretName = `QUEUE_MCP_KEY_${envSlug}`;
-
   const [status, setStatus] = useState<WorkspaceClaudeStatus | null>(null);
   const [checking, setChecking] = useState(true);
   const [fireUrl, setFireUrl] = useState(workspace.claudeFireUrl ?? '');
-  const [savingFireUrl, setSavingFireUrl] = useState(false);
-  const [fireUrlSavedToast, setFireUrlSavedToast] = useState(false);
-  const [fireTokenDraft, setFireTokenDraft] = useState('');
+  const [fireToken, setFireToken] = useState('');
+  const [savingStep2, setSavingStep2] = useState(false);
+  const [step2Notice, setStep2Notice] = useState<{
+    message: string;
+    isError?: boolean;
+  } | null>(null);
+  const [savingMcp, setSavingMcp] = useState(false);
   const [generatedMcpKey, setGeneratedMcpKey] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -86,16 +82,45 @@ export const ClaudeSetupWizard: React.FC<ClaudeSetupWizardProps> = ({
     }, 1800);
   };
 
-  const handleSaveFireUrl = async () => {
-    if (!fireUrl.trim() || savingFireUrl) return;
-    setSavingFireUrl(true);
+  const handleSaveFireConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if ((!fireUrl.trim() && !fireToken.trim()) || savingStep2) return;
+    setSavingStep2(true);
+    setStep2Notice(null);
     try {
-      await onSaveFireUrl(workspace.slug, fireUrl.trim());
-      setFireUrlSavedToast(true);
-      window.setTimeout(() => setFireUrlSavedToast(false), 1800);
-      await checkStatus();
+      const payload: { claudeFireUrl?: string; claudeFireToken?: string } = {};
+      if (fireUrl.trim()) payload.claudeFireUrl = fireUrl.trim();
+      if (fireToken.trim()) payload.claudeFireToken = fireToken.trim();
+
+      const nextStatus = await saveWorkspaceClaudeConfig(workspace.slug, payload);
+      setStatus(nextStatus);
+      if (fireUrl.trim()) {
+        await onSaveFireUrl(workspace.slug, fireUrl.trim());
+      }
+      setFireToken('');
+      setStep2Notice({ message: 'Saved! Ready to send tasks to Claude.' });
+    } catch (err) {
+      setStep2Notice({
+        message: err instanceof Error ? err.message : 'Could not save config',
+        isError: true,
+      });
     } finally {
-      setSavingFireUrl(false);
+      setSavingStep2(false);
+    }
+  };
+
+  const handleGenerateAndSaveMcp = async () => {
+    if (savingMcp) return;
+    setSavingMcp(true);
+    try {
+      const key = generateSecretKey(32);
+      const nextStatus = await saveWorkspaceClaudeConfig(workspace.slug, {
+        mcpKey: key,
+      });
+      setStatus(nextStatus);
+      setGeneratedMcpKey(key);
+    } finally {
+      setSavingMcp(false);
     }
   };
 
@@ -107,25 +132,6 @@ export const ClaudeSetupWizard: React.FC<ClaudeSetupWizardProps> = ({
   const connectorUrl = generatedMcpKey
     ? `${origin}/mcp/c/${encodeURIComponent(workspace.slug)}/${generatedMcpKey}`
     : null;
-
-  // Build one clean combined Terminal command when secrets are ready
-  const cmdParts: string[] = [];
-  if (fireTokenDraft.trim()) {
-    cmdParts.push(
-      `printf '%s' ${shellSingleQuote(fireTokenDraft.trim())} | npx wrangler secret put ${fireSecretName}`,
-    );
-  } else if (!status?.hasFireToken) {
-    cmdParts.push(`npx wrangler secret put ${fireSecretName}`);
-  }
-  if (generatedMcpKey) {
-    cmdParts.push(
-      `printf '%s' ${shellSingleQuote(generatedMcpKey)} | npx wrangler secret put ${mcpSecretName}`,
-    );
-  } else if (!status?.hasMcpKey) {
-    cmdParts.push(`npx wrangler secret put ${mcpSecretName}`);
-  }
-  const combinedCommand =
-    cmdParts.length > 0 ? `cd ~/the-queue && ${cmdParts.join(' && ')}` : null;
 
   const badge = (ok: boolean, label: string) => (
     <span
@@ -186,8 +192,8 @@ export const ClaudeSetupWizard: React.FC<ClaudeSetupWizardProps> = ({
         </h3>
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {badge(Boolean(status?.hasFireUrl), 'Fire URL')}
-          {badge(Boolean(status?.hasFireToken), 'Fire Token Secret')}
-          {badge(Boolean(status?.hasMcpKey), 'MCP Key Secret')}
+          {badge(Boolean(status?.hasFireToken), 'Fire Token')}
+          {badge(Boolean(status?.hasMcpKey), 'MCP Connector Key')}
         </div>
       </div>
 
@@ -261,8 +267,9 @@ export const ClaudeSetupWizard: React.FC<ClaudeSetupWizardProps> = ({
         </ol>
       </div>
 
-      {/* Step 2: Fire URL + Optional Token + MCP Key Generator */}
-      <div
+      {/* Step 2: Paste Fire URL & Fire Token (No Terminal Needed!) */}
+      <form
+        onSubmit={handleSaveFireConfig}
         className="space-y-3 rounded-[18px] p-3.5"
         style={{
           backgroundColor: 'var(--glass-subtle)',
@@ -273,7 +280,7 @@ export const ClaudeSetupWizard: React.FC<ClaudeSetupWizardProps> = ({
           className="text-[12.5px] font-semibold"
           style={{ color: 'var(--text-primary)' }}
         >
-          2 · Save Fire URL &amp; generate MCP key
+          2 · Paste Fire URL &amp; Fire Token
         </div>
 
         <div className="space-y-1">
@@ -283,51 +290,11 @@ export const ClaudeSetupWizard: React.FC<ClaudeSetupWizardProps> = ({
           >
             Claude Fire URL
           </label>
-          <div className="flex items-center gap-2">
-            <input
-              type="url"
-              value={fireUrl}
-              onChange={(e) => setFireUrl(e.target.value)}
-              placeholder="https://api.anthropic.com/v1/routines/.../fire"
-              className="min-w-0 flex-1 rounded-[12px] px-3 py-2 text-[12.5px] outline-none"
-              style={{
-                backgroundColor: 'var(--glass-surface-strong)',
-                color: 'var(--text-primary)',
-                border: '1px solid var(--border-hairline)',
-              }}
-            />
-            <button
-              type="button"
-              disabled={!fireUrl.trim() || savingFireUrl}
-              onClick={() => void handleSaveFireUrl()}
-              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-3 py-2 text-[11.5px] font-semibold disabled:opacity-40"
-              style={{
-                backgroundColor: 'var(--accent-ink)',
-                color: 'var(--accent-ink-fg)',
-              }}
-            >
-              {savingFireUrl ? (
-                <Loader2 size={12} className="animate-spin" />
-              ) : fireUrlSavedToast ? (
-                <Check size={12} />
-              ) : null}
-              <span>{fireUrlSavedToast ? 'Saved' : 'Save'}</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="space-y-1">
-          <label
-            className="text-[11px] font-semibold"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            Fire Token (optional — stays in browser to build 1-paste command)
-          </label>
           <input
-            type="password"
-            value={fireTokenDraft}
-            onChange={(e) => setFireTokenDraft(e.target.value)}
-            placeholder="Paste token from Claude API trigger (never saved to DB)..."
+            type="url"
+            value={fireUrl}
+            onChange={(e) => setFireUrl(e.target.value)}
+            placeholder="https://api.anthropic.com/v1/routines/.../fire"
             className="w-full rounded-[12px] px-3 py-2 text-[12.5px] outline-none"
             style={{
               backgroundColor: 'var(--glass-surface-strong)',
@@ -337,29 +304,69 @@ export const ClaudeSetupWizard: React.FC<ClaudeSetupWizardProps> = ({
           />
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-          <span className="text-[11.5px]" style={{ color: 'var(--text-secondary)' }}>
-            Per-client MCP connector key
-          </span>
-          <button
-            type="button"
-            onClick={() => setGeneratedMcpKey(generateSecretKey(32))}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-[11.5px] font-semibold"
+        <div className="space-y-1">
+          <label
+            className="text-[11px] font-semibold"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            Claude Fire Token{' '}
+            {status?.hasFireToken && (
+              <span className="font-normal text-emerald-600 dark:text-emerald-400">
+                (already saved — paste to replace)
+              </span>
+            )}
+          </label>
+          <input
+            type="password"
+            value={fireToken}
+            onChange={(e) => setFireToken(e.target.value)}
+            placeholder={
+              status?.hasFireToken
+                ? '••••••••••••••••••••••••'
+                : 'Paste token from Claude API trigger...'
+            }
+            className="w-full rounded-[12px] px-3 py-2 text-[12.5px] outline-none"
             style={{
               backgroundColor: 'var(--glass-surface-strong)',
-              border: '1px solid var(--border-hairline)',
               color: 'var(--text-primary)',
+              border: '1px solid var(--border-hairline)',
+            }}
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-2">
+          {step2Notice ? (
+            <span
+              className={`text-[11.5px] font-medium ${
+                step2Notice.isError
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-emerald-600 dark:text-emerald-400'
+              }`}
+            >
+              {step2Notice.message}
+            </span>
+          ) : (
+            <span className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
+              Stored securely server-side · never shown in public API
+            </span>
+          )}
+
+          <button
+            type="submit"
+            disabled={(!fireUrl.trim() && !fireToken.trim()) || savingStep2}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition-transform active:scale-95 disabled:opacity-40"
+            style={{
+              backgroundColor: 'var(--accent-ink)',
+              color: 'var(--accent-ink-fg)',
             }}
           >
-            <KeyRound size={12} />
-            <span>
-              {generatedMcpKey ? 'Regenerate MCP Key' : 'Generate MCP Key'}
-            </span>
+            {savingStep2 && <Loader2 size={12} className="animate-spin" />}
+            <span>Save</span>
           </button>
         </div>
-      </div>
+      </form>
 
-      {/* Step 3: Run 1-paste Terminal command & add Connector URL */}
+      {/* Step 3: 1-Click Generate & Save Per-Client MCP Connector */}
       <div
         className="space-y-3 rounded-[18px] p-3.5"
         style={{
@@ -367,52 +374,38 @@ export const ClaudeSetupWizard: React.FC<ClaudeSetupWizardProps> = ({
           border: '1px solid var(--border-hairline)',
         }}
       >
-        <div
-          className="text-[12.5px] font-semibold"
-          style={{ color: 'var(--text-primary)' }}
-        >
-          3 · Save Worker secrets &amp; add Connector in Claude
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span
+            className="text-[12.5px] font-semibold"
+            style={{ color: 'var(--text-primary)' }}
+          >
+            3 · Add MCP Connector in Claude
+          </span>
+          <button
+            type="button"
+            disabled={savingMcp}
+            onClick={() => void handleGenerateAndSaveMcp()}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-[11.5px] font-semibold transition-transform active:scale-95 disabled:opacity-50"
+            style={{
+              backgroundColor: 'var(--accent-ink)',
+              color: 'var(--accent-ink-fg)',
+            }}
+          >
+            {savingMcp ? (
+              <Loader2 size={12} className="animate-spin" />
+            ) : (
+              <KeyRound size={12} />
+            )}
+            <span>
+              {generatedMcpKey || status?.hasMcpKey
+                ? 'Generate New MCP Link'
+                : 'Generate & Save MCP Link'}
+            </span>
+          </button>
         </div>
 
-        {combinedCommand ? (
-          <div className="space-y-1">
-            <div className="flex items-center justify-between text-[11px]">
-              <span
-                className="inline-flex items-center gap-1 font-medium"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                <Terminal size={11} />
-                Run once in Terminal on your Mac:
-              </span>
-              <button
-                type="button"
-                onClick={() => void copyText('cmd', combinedCommand)}
-                className="inline-flex cursor-pointer items-center gap-1 font-semibold"
-                style={{ color: 'var(--text-primary)' }}
-              >
-                {copiedId === 'cmd' ? <Check size={11} /> : <Copy size={11} />}
-                <span>{copiedId === 'cmd' ? 'Copied' : 'Copy Command'}</span>
-              </button>
-            </div>
-            <pre
-              className="overflow-x-auto rounded-[12px] p-2.5 font-mono text-[11px] leading-relaxed"
-              style={{
-                backgroundColor: 'var(--glass-surface-strong)',
-                border: '1px solid var(--border-hairline)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              {combinedCommand}
-            </pre>
-          </div>
-        ) : (
-          <p className="text-[12px] text-emerald-600 dark:text-emerald-400">
-            ✓ Both Worker secrets ({fireSecretName} &amp; {mcpSecretName}) are already set!
-          </p>
-        )}
-
         {connectorUrl ? (
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <div className="flex items-center justify-between text-[11px]">
               <span
                 className="inline-flex items-center gap-1 font-medium"
@@ -440,10 +433,15 @@ export const ClaudeSetupWizard: React.FC<ClaudeSetupWizardProps> = ({
             >
               {connectorUrl}
             </div>
+            <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
+              ✓ Saved immediately — no Terminal command needed. Copy this URL now (for security it won&apos;t be shown again after you close this modal).
+            </p>
           </div>
         ) : (
-          <p className="text-[11.5px]" style={{ color: 'var(--text-tertiary)' }}>
-            Click <strong>Generate MCP Key</strong> in Step 2 to get this client&apos;s custom connector URL.
+          <p className="text-[11.5px]" style={{ color: 'var(--text-secondary)' }}>
+            {status?.hasMcpKey
+              ? '✓ MCP connector key is active. Click "Generate New MCP Link" only if you need to rotate it.'
+              : 'Click "Generate & Save MCP Link" to create and save this client\'s private connector URL instantly — no Terminal required.'}
           </p>
         )}
       </div>
