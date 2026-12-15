@@ -398,16 +398,6 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
                 Clients
               </button>
 
-              <button
-                type="button"
-                onClick={() => setShowQuickAdd((v) => !v)}
-                className="liquid-glass-card inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-[13px] font-semibold active:scale-95"
-                style={{ color: 'var(--text-primary)' }}
-              >
-                <Plus size={14} strokeWidth={2.4} />
-                New Task
-              </button>
-
               <a
                 href={`/?w=${encodeURIComponent(previewSlug)}`}
                 onClick={(e) => {
@@ -461,6 +451,119 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
                 </div>
               </div>
             ))}
+          </div>
+
+          {/* Workspace Filter, Search & Status Toggle */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedWorkspace('all')}
+                className={`cursor-pointer rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-all ${
+                  selectedWorkspace === 'all' ? '' : 'liquid-glass-card'
+                }`}
+                style={{
+                  backgroundColor:
+                    selectedWorkspace === 'all' ? 'var(--accent-ink)' : undefined,
+                  color:
+                    selectedWorkspace === 'all'
+                      ? 'var(--accent-ink-fg)'
+                      : 'var(--text-secondary)',
+                }}
+              >
+                All Clients
+              </button>
+              {workspaces.map((ws) => {
+                const active = selectedWorkspace === ws.slug;
+                return (
+                  <button
+                    key={ws.slug}
+                    type="button"
+                    onClick={() => setSelectedWorkspace(ws.slug)}
+                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-all ${
+                      active ? '' : 'liquid-glass-card'
+                    }`}
+                    style={{
+                      backgroundColor: active ? 'var(--accent-ink)' : undefined,
+                      color: active
+                        ? 'var(--accent-ink-fg)'
+                        : 'var(--text-secondary)',
+                    }}
+                  >
+                    {ws.logoUrl && (
+                      <img
+                        src={ws.logoUrl}
+                        alt=""
+                        className="h-4 w-4 rounded-[4px] object-cover"
+                      />
+                    )}
+                    {ws.name}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {/* Search Pill */}
+              <div className="liquid-glass-card flex items-center gap-2 rounded-full px-3.5 py-1.5">
+                <Search size={14} style={{ color: 'var(--text-tertiary)' }} />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search"
+                  className="w-36 bg-transparent text-[13px] outline-none sm:w-44"
+                  style={{ color: 'var(--text-primary)' }}
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="cursor-pointer"
+                    style={{ color: 'var(--text-tertiary)' }}
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+
+              {/* Status Segmented Pill */}
+              <div className="liquid-glass-well inline-flex rounded-full p-[3px]">
+                {(['active', 'done', 'all'] as StatusFilter[]).map((tab) => {
+                  const active = statusFilter === tab;
+                  return (
+                    <button
+                      key={tab}
+                      type="button"
+                      onClick={() => setStatusFilter(tab)}
+                      className={`cursor-pointer rounded-full px-3.5 py-1 text-[12px] font-semibold capitalize transition-all ${
+                        active ? 'liquid-glass-thumb' : ''
+                      }`}
+                      style={{
+                        color: active
+                          ? 'var(--text-primary)'
+                          : 'var(--text-secondary)',
+                      }}
+                    >
+                      {tab}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowQuickAdd((v) => !v)}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition-transform active:scale-95"
+                style={{
+                  backgroundColor: 'var(--accent-ink)',
+                  color: 'var(--accent-ink-fg)',
+                }}
+              >
+                <Plus size={13} strokeWidth={2.5} />
+                <span>New Task</span>
+              </button>
+            </div>
           </div>
 
           {/* Inline New Task Composer */}
@@ -638,106 +741,6 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
               </div>
             </form>
           )}
-
-          {/* Workspace Filter, Search & Status Toggle */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setSelectedWorkspace('all')}
-                className={`cursor-pointer rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-all ${
-                  selectedWorkspace === 'all' ? '' : 'liquid-glass-card'
-                }`}
-                style={{
-                  backgroundColor:
-                    selectedWorkspace === 'all' ? 'var(--accent-ink)' : undefined,
-                  color:
-                    selectedWorkspace === 'all'
-                      ? 'var(--accent-ink-fg)'
-                      : 'var(--text-secondary)',
-                }}
-              >
-                All Clients
-              </button>
-              {workspaces.map((ws) => {
-                const active = selectedWorkspace === ws.slug;
-                return (
-                  <button
-                    key={ws.slug}
-                    type="button"
-                    onClick={() => setSelectedWorkspace(ws.slug)}
-                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-all ${
-                      active ? '' : 'liquid-glass-card'
-                    }`}
-                    style={{
-                      backgroundColor: active ? 'var(--accent-ink)' : undefined,
-                      color: active
-                        ? 'var(--accent-ink-fg)'
-                        : 'var(--text-secondary)',
-                    }}
-                  >
-                    {ws.logoUrl && (
-                      <img
-                        src={ws.logoUrl}
-                        alt=""
-                        className="h-4 w-4 rounded-[4px] object-cover"
-                      />
-                    )}
-                    {ws.name}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              {/* Search Pill */}
-              <div className="liquid-glass-card flex items-center gap-2 rounded-full px-3.5 py-1.5">
-                <Search size={14} style={{ color: 'var(--text-tertiary)' }} />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search"
-                  className="w-36 bg-transparent text-[13px] outline-none sm:w-44"
-                  style={{ color: 'var(--text-primary)' }}
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="cursor-pointer"
-                    style={{ color: 'var(--text-tertiary)' }}
-                  >
-                    <X size={13} />
-                  </button>
-                )}
-              </div>
-
-              {/* Status Segmented Pill */}
-              <div className="liquid-glass-well inline-flex rounded-full p-[3px]">
-                {(['active', 'done', 'all'] as StatusFilter[]).map((tab) => {
-                  const active = statusFilter === tab;
-                  return (
-                    <button
-                      key={tab}
-                      type="button"
-                      onClick={() => setStatusFilter(tab)}
-                      className={`cursor-pointer rounded-full px-3.5 py-1 text-[12px] font-semibold capitalize transition-all ${
-                        active ? 'liquid-glass-thumb' : ''
-                      }`}
-                      style={{
-                        color: active
-                          ? 'var(--text-primary)'
-                          : 'var(--text-secondary)',
-                      }}
-                    >
-                      {tab}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
 
           {/* Grouped Status Sections */}
           {isLoading ? (
