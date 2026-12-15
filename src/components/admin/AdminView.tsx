@@ -19,6 +19,7 @@ import {
   deleteWorkspaceApi,
   fetchQueue,
   patchItem,
+  removeItem,
   submitIntake,
   updateWorkspaceApi,
 } from '../../lib/api';
@@ -133,6 +134,15 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
       setItems((prev) =>
         prev.map((item) => (item.id === updated.id ? updated : item)),
       );
+    } catch {
+      await loadAll();
+    }
+  };
+
+  const handleDeleteItem = async (id: string) => {
+    setItems((prev) => prev.filter((item) => item.id !== id));
+    try {
+      await removeItem(id);
     } catch {
       await loadAll();
     }
@@ -513,6 +523,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
                         workspace={workspaceMap.get(item.workspaceSlug)}
                         showWorkspaceBadge={selectedWorkspace === 'all'}
                         onUpdate={handleUpdate}
+                        onDelete={handleDeleteItem}
                         onAddBuilderNote={handleAddBuilderNote}
                       />
                     ))}

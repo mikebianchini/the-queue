@@ -7,6 +7,7 @@ import {
   Image as ImageIcon,
   Loader2,
   MessageCircle,
+  Trash2,
   X,
 } from 'lucide-react';
 import { buildClaudeCodePrompt } from '../../lib/promptBuilder';
@@ -23,6 +24,7 @@ interface AdminItemRowProps {
   workspace?: Workspace;
   showWorkspaceBadge: boolean;
   onUpdate: (id: string, patch: UpdateItemPatch) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
   onAddBuilderNote: (
     itemId: string,
     body: string,
@@ -47,9 +49,12 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
   workspace,
   showWorkspaceBadge,
   onUpdate,
+  onDelete,
   onAddBuilderNote,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [replyText, setReplyText] = useState('');
   const [replyImage, setReplyImage] = useState<string | null>(null);
@@ -405,6 +410,51 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
                 </>
               )}
             </button>
+
+            {/* 2-Step Delete Button */}
+            {confirmDelete ? (
+              <div className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={isDeleting}
+                  onClick={async () => {
+                    setIsDeleting(true);
+                    try {
+                      await onDelete(item.id);
+                    } finally {
+                      setIsDeleting(false);
+                      setConfirmDelete(false);
+                    }
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-rose-600 px-3 py-1.5 text-[12px] font-semibold text-white transition-transform active:scale-95 disabled:opacity-50"
+                >
+                  {isDeleting ? <Loader2 size={12} className="animate-spin" /> : 'Delete?'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(false)}
+                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full"
+                  style={{
+                    backgroundColor: 'var(--glass-subtle)',
+                    color: 'var(--text-secondary)',
+                  }}
+                  aria-label="Cancel delete"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                aria-label="Delete task"
+                title="Delete task"
+                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-rose-500/80 transition-colors hover:text-rose-600 active:scale-90"
+                style={{ backgroundColor: 'var(--glass-subtle)' }}
+              >
+                <Trash2 size={14} strokeWidth={2} />
+              </button>
+            )}
           </div>
         </div>
       </div>

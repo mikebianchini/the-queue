@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Moon, Sun } from 'lucide-react';
-import { addTaskNote, fetchQueue, reorderQueueItems, submitIntake } from '../../lib/api';
+import { addTaskNote, fetchQueue, removeItem, reorderQueueItems, submitIntake } from '../../lib/api';
 import type { ThemeMode } from '../../lib/useTheme';
 import type { QueueItem, Workspace } from '../../types/queue';
 import { ClientHeader, type ClientTab } from './ClientHeader';
@@ -96,6 +96,18 @@ export const ClientView: React.FC<ClientViewProps> = ({
       await reorderQueueItems(workspaceSlug, orderedIds);
     } catch {
       void loadData();
+    }
+  };
+
+  const handleDeleteItem = async (itemId: string) => {
+    setItems((prev) => prev.filter((i) => i.id !== itemId));
+    setSelectedItemId(null);
+    try {
+      await removeItem(itemId);
+      showToast('Deleted task');
+    } catch {
+      void loadData();
+      showToast('Could not delete task');
     }
   };
 
@@ -241,6 +253,7 @@ export const ClientView: React.FC<ClientViewProps> = ({
         workspaceName={workspace?.name ?? 'GF Elite'}
         onClose={() => setSelectedItemId(null)}
         onAddNote={handleAddNote}
+        onDeleteItem={handleDeleteItem}
       />
     </div>
   );

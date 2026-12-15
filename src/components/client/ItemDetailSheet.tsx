@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Camera, Loader2, MessageSquare, X } from 'lucide-react';
+import { ArrowUp, Camera, Loader2, MessageSquare, Trash2, X } from 'lucide-react';
 import { ItemIconBadge } from '../../lib/itemIcon';
 import type { QueueItem } from '../../types/queue';
 
@@ -8,6 +8,7 @@ interface ItemDetailSheetProps {
   workspaceName: string;
   onClose: () => void;
   onAddNote: (itemId: string, body: string, imageUrl: string | null) => Promise<void>;
+  onDeleteItem: (itemId: string) => Promise<void>;
 }
 
 function formatRelativeTime(iso: string): string {
@@ -27,13 +28,20 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
   workspaceName,
   onClose,
   onAddNote,
+  onDeleteItem,
 }) => {
   const [replyText, setReplyText] = useState('');
   const [replyImage, setReplyImage] = useState<string | null>(null);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const [isSending, setIsSending] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const threadEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setConfirmDelete(false);
+  }, [item?.id]);
 
   useEffect(() => {
     if (!item) return;
@@ -141,18 +149,49 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
               </span>
             </div>
 
-            <button
-              type="button"
-              aria-label="Close"
-              onClick={onClose}
-              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-opacity hover:opacity-80"
-              style={{
-                backgroundColor: 'var(--glass-subtle)',
-                color: 'var(--text-secondary)',
-              }}
-            >
-              <X size={15} strokeWidth={2.2} />
-            </button>
+            <div className="flex items-center gap-1.5">
+              {confirmDelete ? (
+                <button
+                  type="button"
+                  disabled={isDeleting}
+                  onClick={async () => {
+                    setIsDeleting(true);
+                    try {
+                      await onDeleteItem(item.id);
+                    } finally {
+                      setIsDeleting(false);
+                      setConfirmDelete(false);
+                    }
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white active:scale-95 disabled:opacity-50"
+                >
+                  {isDeleting ? <Loader2 size={12} className="animate-spin" /> : 'Delete?'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  aria-label="Delete task"
+                  onClick={() => setConfirmDelete(true)}
+                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-rose-500/80 transition-opacity hover:opacity-100"
+                  style={{ backgroundColor: 'var(--glass-subtle)' }}
+                >
+                  <Trash2 size={13} strokeWidth={2} />
+                </button>
+              )}
+
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={onClose}
+                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-opacity hover:opacity-80"
+                style={{
+                  backgroundColor: 'var(--glass-subtle)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <X size={15} strokeWidth={2.2} />
+              </button>
+            </div>
           </div>
 
           <div className="flex items-start gap-3">
