@@ -5,6 +5,8 @@ import type {
   QueuePayload,
   TaskNote,
   UpdateItemPatch,
+  UpsertWorkspaceInput,
+  Workspace,
 } from '../types/queue';
 import { createSeedItems, SEED_WORKSPACES } from './seed';
 
@@ -210,6 +212,82 @@ export async function reorderQueueItems(
       if (nextOrder === undefined) return item;
       return { ...item, sortOrder: nextOrder, updatedAt: now };
     });
+    writeLocalFallback(local);
+  }
+}
+
+export async function createWorkspaceApi(
+  input: UpsertWorkspaceInput,
+): Promise<Workspace> {
+  try {
+    const res = await fetch(`${API_BASE}/api/workspaces`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as { workspace: Workspace };
+    return data.workspace;
+  } catch {
+    const local = readLocalFallback();
+    const slug = (input.slug || input.name)
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    const ws: Workspace = {
+      slug,
+      name: input.name.trim(),
+      subtitle: input.subtitle?.trim() || undefined,
+      logoUrl: input.logoUrl ?? null,
+      titleFont: input.titleFont?.trim() || undefined,
+    };
+    local.workspaces = [...local.workspaces.filter((w) => w.slug !== slug), ws];
+    writeLocalFallback(local);
+    return ws;
+  }
+}
+
+export async function updateWorkspaceApi(
+  slug: string,
+  patch: UpsertWorkspaceInput,
+): Promise<Workspace> {
+  try {
+    const res = await fetch(`${API_BASE}/api/workspaces/${encodeURIComponent(slug)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as { workspace: Workspace };
+    return data.workspace;
+  } catch {
+    const local = readLocalFallback();
+    const idx = local.workspaces.findIndex((w) => w.slug === slug);
+    if (idx === -1) throw new Error('Workspace not found');
+    const updated: Workspace = {
+      ...local.workspaces[idx],
+      name: patch.name.trim(),
+      subtitle: patch.subtitle?.trim() || undefined,
+      logoUrl: patch.logoUrl !== undefined ? patch.logoUrl : local.workspaces[idx].logoUrl,
+      titleFont: patch.titleFont?.trim() || undefined,
+    };
+    local.workspaces[idx] = updated;
+    writeLocalFallback(local);
+    return updated;
+  }
+}
+
+export async function deleteWorkspaceApi(slug: string): Promise<void> {
+  try {
+    const res = await fetch(`${API_BASE}/api/workspaces/${encodeURIComponent(slug)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  } catch {
+    const local = readLocalFallback();
+    local.workspaces = local.workspaces.filter((w) => w.slug !== slug);
+    local.items = local.items.filter((i) => i.workspaceSlug !== slug);
     writeLocalFallback(local);
   }
 }

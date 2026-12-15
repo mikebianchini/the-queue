@@ -9,15 +9,30 @@ import {
   RefreshCw,
   Search,
   Sun,
+  Users,
   X,
   Zap,
 } from 'lucide-react';
-import { addTaskNote, fetchQueue, patchItem, submitIntake } from '../../lib/api';
+import {
+  addTaskNote,
+  createWorkspaceApi,
+  deleteWorkspaceApi,
+  fetchQueue,
+  patchItem,
+  submitIntake,
+  updateWorkspaceApi,
+} from '../../lib/api';
 import type { ThemeMode } from '../../lib/useTheme';
-import type { QueueItem, UpdateItemPatch, Workspace } from '../../types/queue';
+import type {
+  QueueItem,
+  UpdateItemPatch,
+  UpsertWorkspaceInput,
+  Workspace,
+} from '../../types/queue';
 import { BrandLockup } from '../BrandLockup';
 import { AdminAuthGate } from './AdminAuthGate';
 import { AdminItemRow } from './AdminItemRow';
+import { ClientManagerModal } from './ClientManagerModal';
 
 type StatusFilter = 'active' | 'done' | 'all';
 
@@ -33,6 +48,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('active');
   const [searchQuery, setSearchQuery] = useState('');
   const [showQuickAdd, setShowQuickAdd] = useState(false);
+  const [showClientManager, setShowClientManager] = useState(false);
   const [quickAddText, setQuickAddText] = useState('');
   const [isQuickAdding, setIsQuickAdding] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -141,6 +157,31 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
   const previewSlug =
     selectedWorkspace === 'all' ? 'gfuchselite' : selectedWorkspace;
 
+  const handleCreateWorkspace = async (input: UpsertWorkspaceInput) => {
+    const ws = await createWorkspaceApi(input);
+    setWorkspaces((prev) => [...prev.filter((w) => w.slug !== ws.slug), ws]);
+    setSelectedWorkspace(ws.slug);
+  };
+
+  const handleUpdateWorkspace = async (
+    slug: string,
+    patch: UpsertWorkspaceInput,
+  ) => {
+    const updated = await updateWorkspaceApi(slug, patch);
+    setWorkspaces((prev) =>
+      prev.map((w) => (w.slug === updated.slug ? updated : w)),
+    );
+  };
+
+  const handleDeleteWorkspace = async (slug: string) => {
+    await deleteWorkspaceApi(slug);
+    setWorkspaces((prev) => prev.filter((w) => w.slug !== slug));
+    setItems((prev) => prev.filter((i) => i.workspaceSlug !== slug));
+    if (selectedWorkspace === slug) {
+      setSelectedWorkspace('all');
+    }
+  };
+
   const handleQuickAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const raw = quickAddText.trim();
@@ -199,6 +240,16 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
               >
                 <RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} />
                 Refresh
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowClientManager(true)}
+                className="liquid-glass-card inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-[13px] font-semibold active:scale-95"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                <Users size={14} strokeWidth={2.1} />
+                Clients
               </button>
 
               <button
@@ -493,6 +544,15 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
             </button>
           </div>
         </main>
+
+        <ClientManagerModal
+          open={showClientManager}
+          workspaces={workspaces}
+          onClose={() => setShowClientManager(false)}
+          onCreate={handleCreateWorkspace}
+          onUpdate={handleUpdateWorkspace}
+          onDelete={handleDeleteWorkspace}
+        />
       </div>
     </AdminAuthGate>
   );

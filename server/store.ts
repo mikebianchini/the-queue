@@ -85,6 +85,71 @@ export function ensureWorkspace(slug: string): void {
   }
 }
 
+export function createWorkspace(input: {
+  slug: string;
+  name: string;
+  subtitle?: string;
+  logoUrl?: string | null;
+  titleFont?: string | null;
+}): StoreData['workspaces'][number] {
+  const data = loadStore();
+  const slug = input.slug.trim().toLowerCase().replace(/[^a-z0-9-_]/g, '');
+  const existingIdx = data.workspaces.findIndex((w) => w.slug === slug);
+  const ws = {
+    slug,
+    name: input.name.trim(),
+    subtitle: input.subtitle?.trim() || undefined,
+    logoUrl: input.logoUrl ?? null,
+    titleFont: input.titleFont?.trim() || undefined,
+  };
+  if (existingIdx >= 0) {
+    data.workspaces[existingIdx] = ws;
+  } else {
+    data.workspaces.push(ws);
+  }
+  persistStore(data);
+  return ws;
+}
+
+export function updateWorkspace(
+  slug: string,
+  patch: {
+    name?: string;
+    subtitle?: string;
+    logoUrl?: string | null;
+    titleFont?: string | null;
+  },
+): StoreData['workspaces'][number] | null {
+  const data = loadStore();
+  const idx = data.workspaces.findIndex((w) => w.slug === slug);
+  if (idx === -1) return null;
+  const existing = data.workspaces[idx];
+  const updated = {
+    ...existing,
+    name: patch.name !== undefined ? patch.name.trim() || existing.name : existing.name,
+    subtitle:
+      patch.subtitle !== undefined ? patch.subtitle.trim() || undefined : existing.subtitle,
+    logoUrl: patch.logoUrl !== undefined ? patch.logoUrl : existing.logoUrl,
+    titleFont:
+      patch.titleFont !== undefined ? patch.titleFont?.trim() || undefined : existing.titleFont,
+  };
+  data.workspaces[idx] = updated;
+  persistStore(data);
+  return updated;
+}
+
+export function deleteWorkspace(slug: string): boolean {
+  const data = loadStore();
+  const before = data.workspaces.length;
+  data.workspaces = data.workspaces.filter((w) => w.slug !== slug);
+  data.items = data.items.filter((i) => i.workspaceSlug !== slug);
+  if (data.workspaces.length !== before) {
+    persistStore(data);
+    return true;
+  }
+  return false;
+}
+
 export function addItems(newItems: QueueItem[]): QueueItem[] {
   const data = loadStore();
   data.items = [...newItems, ...data.items];

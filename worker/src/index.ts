@@ -353,6 +353,107 @@ export default {
         return jsonResponse({ ok: true, service: 'the-queue' }, 200, origin);
       }
 
+      // POST /api/workspaces (Create client workspace)
+      if (url.pathname === '/api/workspaces' && request.method === 'POST') {
+        const body = (await request.json()) as {
+          slug?: string;
+          name?: string;
+          subtitle?: string;
+          logoUrl?: string | null;
+          titleFont?: string | null;
+        };
+        const name = (body.name || '').trim();
+        const slug = (body.slug || name)
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '');
+        if (!name || !slug) {
+          return jsonResponse({ error: 'Workspace name and slug are required' }, 400, origin);
+        }
+
+        await env.DB
+          .prepare(
+            `INSERT INTO workspaces (slug, name, subtitle, logo_url, title_font)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(slug) DO UPDATE SET
+               name = excluded.name,
+               subtitle = excluded.subtitle,
+               logo_url = excluded.logo_url,
+               title_font = excluded.title_font`,
+          )
+          .bind(
+            slug,
+            name,
+            body.subtitle?.trim() || null,
+            body.logoUrl ?? null,
+            body.titleFont?.trim() || null,
+          )
+          .run();
+
+        const row = await env.DB
+          .prepare('SELECT slug, name, subtitle, logo_url, title_font FROM workspaces WHERE slug = ?')
+          .bind(slug)
+          .first<WorkspaceRow>();
+        return jsonResponse({ workspace: row ? mapWorkspace(row) : { slug, name } }, 201, origin);
+      }
+
+      // PATCH /api/workspaces/:slug
+      const wsMatch = url.pathname.match(/^\/api\/workspaces\/([^/]+)$/);
+      if (wsMatch && request.method === 'PATCH') {
+        const slug = decodeURIComponent(wsMatch[1]).toLowerCase();
+        const existing = await env.DB
+          .prepare('SELECT slug, name, subtitle, logo_url, title_font FROM workspaces WHERE slug = ?')
+          .bind(slug)
+          .first<WorkspaceRow>();
+        if (!existing) {
+          return jsonResponse({ error: 'Workspace not found' }, 404, origin);
+        }
+
+        const patch = (await request.json()) as {
+          name?: string;
+          subtitle?: string;
+          logoUrl?: string | null;
+          titleFont?: string | null;
+        };
+
+        const nextName = patch.name !== undefined ? patch.name.trim() || existing.name : existing.name;
+        const nextSubtitle =
+          patch.subtitle !== undefined ? patch.subtitle.trim() || null : existing.subtitle;
+        const nextLogo = patch.logoUrl !== undefined ? patch.logoUrl : existing.logo_url;
+        const nextFont =
+          patch.titleFont !== undefined ? patch.titleFont?.trim() || null : existing.title_font;
+
+        await env.DB
+          .prepare(
+            'UPDATE workspaces SET name = ?, subtitle = ?, logo_url = ?, title_font = ? WHERE slug = ?',
+          )
+          .bind(nextName, nextSubtitle, nextLogo, nextFont, slug)
+          .run();
+
+        return jsonResponse(
+          {
+            workspace: {
+              slug,
+              name: nextName,
+              subtitle: nextSubtitle ?? undefined,
+              logoUrl: nextLogo ?? undefined,
+              titleFont: nextFont ?? undefined,
+            },
+          },
+          200,
+          origin,
+        );
+      }
+
+      // DELETE /api/workspaces/:slug
+      if (wsMatch && request.method === 'DELETE') {
+        const slug = decodeURIComponent(wsMatch[1]).toLowerCase();
+        await env.DB.prepare('DELETE FROM items WHERE workspace_slug = ?').bind(slug).run();
+        await env.DB.prepare('DELETE FROM workspaces WHERE slug = ?').bind(slug).run();
+        return jsonResponse({ deleted: true }, 200, origin);
+      }
+
       // Live MCP endpoint for Antigravity & Claude Code
       if (url.pathname === '/mcp' && request.method === 'POST') {
         const mcpRes = await handleMcpRequest(request, {

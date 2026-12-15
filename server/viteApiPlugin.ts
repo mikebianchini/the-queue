@@ -5,12 +5,15 @@ import { analyzeClientIntake } from './intake';
 import {
   addItems,
   addNoteToItem,
+  createWorkspace,
   deleteItem,
+  deleteWorkspace,
   ensureWorkspace,
   getQueue,
   reorderItems,
   resetStore,
   updateItem,
+  updateWorkspace,
 } from './store';
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -39,6 +42,61 @@ export function queueApiPlugin(): Plugin {
         }
 
         try {
+          // POST /api/workspaces (Create client workspace)
+          if (req.method === 'POST' && url.pathname === '/api/workspaces') {
+            const body = await readJsonBody<{
+              slug?: string;
+              name?: string;
+              subtitle?: string;
+              logoUrl?: string | null;
+              titleFont?: string | null;
+            }>(req);
+            const name = (body.name || '').trim();
+            const rawSlug = (body.slug || name)
+              .trim()
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/^-+|-+$/g, '');
+            if (!name || !rawSlug) {
+              return sendJson(res, 400, { error: 'Workspace name and slug are required' });
+            }
+            const workspace = createWorkspace({
+              slug: rawSlug,
+              name,
+              subtitle: body.subtitle,
+              logoUrl: body.logoUrl,
+              titleFont: body.titleFont,
+            });
+            return sendJson(res, 201, { workspace });
+          }
+
+          // PATCH /api/workspaces/:slug
+          const wsMatch = url.pathname.match(/^\/api\/workspaces\/([^/]+)$/);
+          if (wsMatch && req.method === 'PATCH') {
+            const slug = decodeURIComponent(wsMatch[1]).toLowerCase();
+            const patch = await readJsonBody<{
+              name?: string;
+              subtitle?: string;
+              logoUrl?: string | null;
+              titleFont?: string | null;
+            }>(req);
+            const workspace = updateWorkspace(slug, patch);
+            if (!workspace) {
+              return sendJson(res, 404, { error: 'Workspace not found' });
+            }
+            return sendJson(res, 200, { workspace });
+          }
+
+          // DELETE /api/workspaces/:slug
+          if (wsMatch && req.method === 'DELETE') {
+            const slug = decodeURIComponent(wsMatch[1]).toLowerCase();
+            const removed = deleteWorkspace(slug);
+            if (!removed) {
+              return sendJson(res, 404, { error: 'Workspace not found' });
+            }
+            return sendJson(res, 200, { deleted: true });
+          }
+
           // GET /api/items?w=<workspaceSlug>
           if (req.method === 'GET' && url.pathname === '/api/items') {
             const workspace = url.searchParams.get('w') ?? undefined;

@@ -23,6 +23,14 @@ export interface Workspace {
   titleFont?: string;
 }
 
+export interface UpsertWorkspaceInput {
+  slug?: string;
+  name: string;
+  subtitle?: string;
+  logoUrl?: string | null;
+  titleFont?: string | null;
+}
+
 export interface QueueItem {
   id: string;
   workspaceSlug: string;
