@@ -88,7 +88,46 @@ function toConciseHeadline(clause: string, contextPrefix: string | null): string
   clean = clean.replace(/[.!?]+$/, '');
 
   const words = clean.split(/\s+/);
-  return words.length > 8 ? words.slice(0, 8).join(' ') : clean;
+  if (words.length <= 8) return clean;
+  const sliced = words.slice(0, 8);
+  const trailingStop = new Set([
+    'as', 'to', 'for', 'of', 'with', 'in', 'on', 'at', 'by', 'from',
+    'the', 'a', 'an', 'and', 'or', 'so', 'that', 'this', 'into',
+  ]);
+  while (sliced.length > 3 && trailingStop.has(sliced[sliced.length - 1].toLowerCase())) {
+    sliced.pop();
+  }
+  return sliced.join(' ');
+}
+
+async function callGeminiJson(prompt: string, apiKey: string): Promise<string | null> {
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          temperature: 0.2,
+        },
+      }),
+    },
+  );
+  if (!response.ok) return null;
+
+  const data = (await response.json()) as {
+    candidates?: Array<{
+      content?: { parts?: Array<{ text?: string }> };
+    }>;
+  };
+  const parts = data.candidates?.[0]?.content?.parts ?? [];
+  const fullText = parts
+    .map((p) => p.text || '')
+    .join('\n')
+    .trim();
+  return fullText || null;
 }
 
 function fallbackAnalyze(rawInput: string, existingOpen: QueueItem[]): IntakeAnalysis {
@@ -167,48 +206,11 @@ export async function analyzeWorkerIntake(
       rawInput,
     ].join('\n');
 
-    const response = await fetch('https://generativelanguage.googleapis.com/v1/interactions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': trimmedKey,
-      },
-      body: JSON.stringify({
-        model: 'gemini-4-hydrogen',
-        input: prompt,
-        store: false,
-      }),
-    });
-
-    if (!response.ok) {
+    const fullText = await callGeminiJson(prompt, trimmedKey);
+    if (!fullText) {
       return fallbackAnalyze(rawInput, existingOpen);
     }
 
-    const data = (await response.json()) as {
-      outputs?: Array<{ text?: string }>;
-      steps?: Array<{
-        type?: string;
-        content?: Array<{ type?: string; text?: string }>;
-      }>;
-    };
-
-    const textParts: string[] = [];
-    if (Array.isArray(data.steps)) {
-      for (const step of data.steps) {
-        if (step.type === 'model_output' && Array.isArray(step.content)) {
-          for (const part of step.content) {
-            if (part.type === 'text' && part.text) textParts.push(part.text);
-          }
-        }
-      }
-    }
-    if (textParts.length === 0 && Array.isArray(data.outputs)) {
-      for (const out of data.outputs) {
-        if (out.text) textParts.push(out.text);
-      }
-    }
-
-    const fullText = textParts.join('\n').trim();
     const jsonMatch = fullText.match(/\{[\s\S]*\}/);
     if (!jsonMatch) {
       return fallbackAnalyze(rawInput, existingOpen);
@@ -286,48 +288,11 @@ export async function suggestUpdatedTitle(
       .filter(Boolean)
       .join('\n');
 
-    const response = await fetch('https://generativelanguage.googleapis.com/v1/interactions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': trimmedKey,
-      },
-      body: JSON.stringify({
-        model: 'gemini-4-hydrogen',
-        input: prompt,
-        store: false,
-      }),
-    });
-
-    if (!response.ok) {
+    const fullText = await callGeminiJson(prompt, trimmedKey);
+    if (!fullText) {
       return fallbackSuggestTitle(currentTitle, trimmedNotes);
     }
 
-    const data = (await response.json()) as {
-      outputs?: Array<{ text?: string }>;
-      steps?: Array<{
-        type?: string;
-        content?: Array<{ type?: string; text?: string }>;
-      }>;
-    };
-
-    const textParts: string[] = [];
-    if (Array.isArray(data.steps)) {
-      for (const step of data.steps) {
-        if (step.type === 'model_output' && Array.isArray(step.content)) {
-          for (const part of step.content) {
-            if (part.type === 'text' && part.text) textParts.push(part.text);
-          }
-        }
-      }
-    }
-    if (textParts.length === 0 && Array.isArray(data.outputs)) {
-      for (const out of data.outputs) {
-        if (out.text) textParts.push(out.text);
-      }
-    }
-
-    const fullText = textParts.join('\n').trim();
     const jsonMatch = fullText.match(/\{[\s\S]*\}/);
     if (!jsonMatch) {
       return fallbackSuggestTitle(currentTitle, trimmedNotes);
@@ -342,4 +307,60 @@ export async function suggestUpdatedTitle(
   } catch {
     return fallbackSuggestTitle(currentTitle, trimmedNotes);
   }
+}
+
+/**
+ * Auto-creates a clean, crisp 4-8 word task title from a user's raw task input.
+ * Preserves the full original input as description if the title was shortened/refined.
+ */
+export async function generateTitleFromTaskInput(
+  rawTaskInput: string,
+  notesText: string | null,
+  apiKey?: string,
+): Promise<{ title: string; description: string }> {
+  const cleanInput = rawTaskInput.trim();
+  const trimmedKey = apiKey?.trim();
+
+  if (!trimmedKey) {
+    const fallbackTitle = toConciseHeadline(cleanInput, null);
+    const description =
+      fallbackTitle.toLowerCase() !== cleanInput.toLowerCase() ? cleanInput : '';
+    return { title: fallbackTitle, description };
+  }
+
+  try {
+    const prompt = [
+      'You are an assistant for a luxury minimalist client project queue app.',
+      'Turn the user\'s task input into a crisp, complete, scannable 4-8 word task title.',
+      'Rules:',
+      '1. Never cut off mid-sentence or end on a dangling word (like "as", "to", "for", "with").',
+      '2. Start with a clear action verb when natural (e.g., "Set up", "Fix", "Add", "Update").',
+      '3. Keep key specifics (like an email domain, screen name, or feature) concise.',
+      '4. Return ONLY valid JSON: {"title": "..."}',
+      '',
+      `TASK INPUT: ${cleanInput}`,
+      notesText?.trim() ? `NOTES: ${notesText.trim()}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const fullText = await callGeminiJson(prompt, trimmedKey);
+    const jsonMatch = fullText?.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      const parsed = JSON.parse(jsonMatch[0]) as { title?: string };
+      const generated = parsed.title?.trim();
+      if (generated) {
+        const description =
+          generated.toLowerCase() !== cleanInput.toLowerCase() ? cleanInput : '';
+        return { title: generated.slice(0, 90), description };
+      }
+    }
+  } catch {
+    // fall through to clean local fallback
+  }
+
+  const fallbackTitle = toConciseHeadline(cleanInput, null);
+  const description =
+    fallbackTitle.toLowerCase() !== cleanInput.toLowerCase() ? cleanInput : '';
+  return { title: fallbackTitle, description };
 }

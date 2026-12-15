@@ -14,7 +14,11 @@ import type {
 } from '../../src/types/queue';
 import { createSeedItems, SEED_WORKSPACES } from '../../src/lib/seed';
 import { buildClaudeCodePrompt } from '../../src/lib/promptBuilder';
-import { analyzeWorkerIntake, suggestUpdatedTitle } from './intake';
+import {
+  analyzeWorkerIntake,
+  generateTitleFromTaskInput,
+  suggestUpdatedTitle,
+} from './intake';
 import { handleMcpRequest } from './mcp';
 import { handleClientMcpRequest, keysMatch, mcpKeySecretName } from './clientMcp';
 
@@ -1052,11 +1056,17 @@ export default {
         };
         const workspaceSlug = (body.workspaceSlug || 'gfuchselite').trim().toLowerCase();
 
-        // Direct Admin New Task creation (no AI split)
+        // Direct Admin New Task creation (auto-creates a crisp title from the task name via Gemini)
         if (body.direct && body.title?.trim()) {
-          const title = body.title.trim();
-          const description = (body.description || '').trim();
+          const rawTitleInput = body.title.trim();
           const notesText = body.notesText?.trim() || null;
+          const generated = await generateTitleFromTaskInput(
+            rawTitleInput,
+            notesText,
+            env.GEMINI_API_KEY,
+          );
+          const title = generated.title;
+          const description = (body.description || '').trim() || generated.description;
           const notesImages = Array.isArray(body.notesImages)
             ? body.notesImages.filter((u): u is string => typeof u === 'string' && u.length > 0)
             : [];
