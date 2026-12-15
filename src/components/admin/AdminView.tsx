@@ -25,6 +25,7 @@ import {
   removeNoteImage,
   submitIntake,
   toggleNoteReaction,
+  toggleScreenshotReaction,
   updateWorkspaceApi,
 } from '../../lib/api';
 import type { ThemeMode } from '../../lib/useTheme';
@@ -201,6 +202,31 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
     );
     try {
       const updated = await toggleNoteReaction(itemId, noteId, emoji, 'builder');
+      setItems((prev) =>
+        prev.map((item) => (item.id === updated.id ? updated : item)),
+      );
+    } catch {
+      await loadAll();
+    }
+  };
+
+  const handleToggleScreenshotReaction = async (itemId: string, emoji: string) => {
+    setItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== itemId) return item;
+        const current = item.screenshotReactions ?? [];
+        const idx = current.findIndex(
+          (r) => r.emoji === emoji && r.author === 'builder',
+        );
+        const next =
+          idx >= 0
+            ? [...current.slice(0, idx), ...current.slice(idx + 1)]
+            : [...current, { emoji, author: 'builder' as const }];
+        return { ...item, screenshotReactions: next };
+      }),
+    );
+    try {
+      const updated = await toggleScreenshotReaction(itemId, emoji, 'builder');
       setItems((prev) =>
         prev.map((item) => (item.id === updated.id ? updated : item)),
       );
@@ -595,6 +621,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
                         onDeleteNote={handleDeleteNote}
                         onRemoveNoteImage={handleRemoveNoteImage}
                         onToggleNoteReaction={handleToggleNoteReaction}
+                        onToggleScreenshotReaction={handleToggleScreenshotReaction}
                       />
                     ))}
                   </div>

@@ -11,6 +11,7 @@ import {
   reorderQueueItems,
   submitIntake,
   toggleNoteReaction,
+  toggleScreenshotReaction,
 } from '../../lib/api';
 import type { ThemeMode } from '../../lib/useTheme';
 import { usePullToRefresh } from '../../lib/usePullToRefresh';
@@ -213,6 +214,29 @@ export const ClientView: React.FC<ClientViewProps> = ({
     }
   };
 
+  const handleToggleScreenshotReaction = async (itemId: string, emoji: string) => {
+    setItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== itemId) return item;
+        const current = item.screenshotReactions ?? [];
+        const idx = current.findIndex(
+          (r) => r.emoji === emoji && r.author === 'client',
+        );
+        const next =
+          idx >= 0
+            ? [...current.slice(0, idx), ...current.slice(idx + 1)]
+            : [...current, { emoji, author: 'client' as const }];
+        return { ...item, screenshotReactions: next };
+      }),
+    );
+    try {
+      const updated = await toggleScreenshotReaction(itemId, emoji, 'client');
+      setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+    } catch {
+      await loadData();
+    }
+  };
+
   const handleAddNote = async (
     itemId: string,
     body: string,
@@ -388,6 +412,7 @@ export const ClientView: React.FC<ClientViewProps> = ({
             onRemoveNoteImage={handleRemoveNoteImage}
             onRemoveScreenshot={handleRemoveScreenshot}
             onToggleNoteReaction={handleToggleNoteReaction}
+            onToggleScreenshotReaction={handleToggleScreenshotReaction}
             onDeleteItem={handleDeleteItem}
           />
         </aside>
@@ -410,6 +435,7 @@ export const ClientView: React.FC<ClientViewProps> = ({
         onRemoveNoteImage={handleRemoveNoteImage}
         onRemoveScreenshot={handleRemoveScreenshot}
         onToggleNoteReaction={handleToggleNoteReaction}
+        onToggleScreenshotReaction={handleToggleScreenshotReaction}
         onDeleteItem={handleDeleteItem}
       />
     </div>

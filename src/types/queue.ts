@@ -77,6 +77,7 @@ export interface QueueItem {
   scopeStatus: ScopeStatus;
   quoteAmount: number | null;
   screenshotUrl: string | null;
+  screenshotReactions?: NoteReaction[];
   notes: TaskNote[];
   createdAt: string;
   updatedAt: string;

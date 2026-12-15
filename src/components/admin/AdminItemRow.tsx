@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Cloud,
   Copy,
+  Download,
   ExternalLink,
   Image as ImageIcon,
   Loader2,
@@ -17,9 +18,14 @@ import {
   X,
 } from 'lucide-react';
 import { dispatchToAgentApi } from '../../lib/api';
+import { downloadImage } from '../../lib/downloadImage';
 import { buildAgentLaunchCommand, buildClaudeCodePrompt } from '../../lib/promptBuilder';
 import { ItemIconBadge } from '../../lib/itemIcon';
-import { NoteReactionBadges, NoteReactionPicker } from '../NoteReactions';
+import {
+  NoteReactionBadges,
+  NoteReactionPicker,
+  QuickReactionBar,
+} from '../NoteReactions';
 import type {
   DispatchAgent,
   ItemStatus,
@@ -42,6 +48,7 @@ interface AdminItemRowProps {
   onDeleteNote: (itemId: string, noteId: string) => Promise<void>;
   onRemoveNoteImage: (itemId: string, noteId: string) => Promise<void>;
   onToggleNoteReaction: (itemId: string, noteId: string, emoji: string) => Promise<void>;
+  onToggleScreenshotReaction: (itemId: string, emoji: string) => Promise<void>;
 }
 
 const STATUS_OPTIONS: { value: ItemStatus; label: string }[] = [
@@ -66,6 +73,7 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
   onDeleteNote,
   onRemoveNoteImage,
   onToggleNoteReaction,
+  onToggleScreenshotReaction,
 }) => {
   const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
   const [showPushMenu, setShowPushMenu] = useState(false);
@@ -79,6 +87,9 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
   const [confirmDeleteNoteId, setConfirmDeleteNoteId] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<{
     url: string;
+    filename: string;
+    noteId?: string;
+    isScreenshot?: boolean;
     onRemove?: () => Promise<void>;
   } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -602,7 +613,7 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
                   className={`animate-row-in flex flex-col ${isBuilder ? 'items-end' : 'items-start'}`}
                 >
                   <div
-                    className={`max-w-[78%] overflow-hidden text-[13px] leading-relaxed ${
+                    className={`max-w-[78%] text-[13px] leading-relaxed ${
                       isBuilder
                         ? 'rounded-[16px] rounded-br-[5px]'
                         : 'rounded-[16px] rounded-bl-[5px]'
@@ -621,19 +632,21 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
                     }
                   >
                     {note.imageUrl && (
-                      <div className={`relative overflow-hidden rounded-[12px] ${note.body ? 'mb-1.5' : ''}`}>
+                      <div className={`relative rounded-[12px] ${note.body ? 'mb-1.5' : ''}`}>
                         <button
                           type="button"
                           onClick={() =>
                             setLightbox({
                               url: note.imageUrl!,
+                              filename: `${item.title}-note`,
+                              noteId: note.id,
                               onRemove: async () => {
                                 await onRemoveNoteImage(item.id, note.id);
                                 setLightbox(null);
                               },
                             })
                           }
-                          className="block w-full cursor-zoom-in"
+                          className="block w-full cursor-zoom-in overflow-hidden rounded-[12px]"
                         >
                           <img
                             src={note.imageUrl}
@@ -641,28 +654,62 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
                             className="max-h-48 w-full object-cover"
                           />
                         </button>
-                        <button
-                          type="button"
-                          aria-label="Remove image from note"
-                          title="Remove image"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void onRemoveNoteImage(item.id, note.id);
-                          }}
-                          className="absolute right-1.5 top-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition-colors hover:bg-rose-600"
-                        >
-                          <X size={12} strokeWidth={2.4} />
-                        </button>
+                        <div className="absolute right-1.5 top-1.5 flex items-center gap-1">
+                          <NoteReactionPicker
+                            reactions={note.reactions}
+                            currentAuthor="builder"
+                            align="right"
+                            variant="overlay"
+                            onToggle={(emoji) => onToggleNoteReaction(item.id, note.id, emoji)}
+                          />
+                          <button
+                            type="button"
+                            aria-label="Download image"
+                            title="Download image"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void downloadImage(note.imageUrl!, `${item.title}-note`);
+                            }}
+                            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition-colors hover:bg-black/80"
+                          >
+                            <Download size={12} strokeWidth={2.3} />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Remove image from note"
+                            title="Remove image"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void onRemoveNoteImage(item.id, note.id);
+                            }}
+                            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition-colors hover:bg-rose-600"
+                          >
+                            <X size={12} strokeWidth={2.4} />
+                          </button>
+                        </div>
+                        {(note.reactions?.length ?? 0) > 0 && (
+                          <div className="absolute bottom-2 left-2 z-10">
+                            <NoteReactionBadges
+                              reactions={note.reactions}
+                              currentAuthor="builder"
+                              align="left"
+                              overlay
+                              onToggle={(emoji) => onToggleNoteReaction(item.id, note.id, emoji)}
+                            />
+                          </div>
+                        )}
                       </div>
                     )}
                     {note.body && <p className="whitespace-pre-wrap">{note.body}</p>}
                   </div>
-                  <NoteReactionBadges
-                    reactions={note.reactions}
-                    currentAuthor="builder"
-                    align={isBuilder ? 'right' : 'left'}
-                    onToggle={(emoji) => onToggleNoteReaction(item.id, note.id, emoji)}
-                  />
+                  {!note.imageUrl && (
+                    <NoteReactionBadges
+                      reactions={note.reactions}
+                      currentAuthor="builder"
+                      align={isBuilder ? 'right' : 'left'}
+                      onToggle={(emoji) => onToggleNoteReaction(item.id, note.id, emoji)}
+                    />
+                  )}
                   <div className="mt-1 flex items-center gap-2 px-1">
                     <span
                       className="text-[10px]"
@@ -706,19 +753,21 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
           </div>
 
           {item.screenshotUrl && (
-            <div className="relative inline-block overflow-hidden rounded-xl">
+            <div className="relative inline-block rounded-xl">
               <button
                 type="button"
                 onClick={() =>
                   setLightbox({
                     url: item.screenshotUrl!,
+                    filename: `${item.title}-screenshot`,
+                    isScreenshot: true,
                     onRemove: async () => {
                       await onUpdate(item.id, { screenshotUrl: null });
                       setLightbox(null);
                     },
                   })
                 }
-                className="block cursor-zoom-in"
+                className="block cursor-zoom-in overflow-hidden rounded-xl"
               >
                 <img
                   src={item.screenshotUrl}
@@ -726,15 +775,47 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
                   className="max-h-56 rounded-xl object-contain"
                 />
               </button>
-              <button
-                type="button"
-                aria-label="Remove screenshot"
-                title="Remove image"
-                onClick={() => void onUpdate(item.id, { screenshotUrl: null })}
-                className="absolute right-2 top-2 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition-colors hover:bg-rose-600"
-              >
-                <X size={12} strokeWidth={2.4} />
-              </button>
+              <div className="absolute right-2 top-2 flex items-center gap-1">
+                <NoteReactionPicker
+                  reactions={item.screenshotReactions}
+                  currentAuthor="builder"
+                  align="right"
+                  variant="overlay"
+                  onToggle={(emoji) => onToggleScreenshotReaction(item.id, emoji)}
+                />
+                <button
+                  type="button"
+                  aria-label="Download image"
+                  title="Download image"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void downloadImage(item.screenshotUrl!, `${item.title}-screenshot`);
+                  }}
+                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition-colors hover:bg-black/80"
+                >
+                  <Download size={12} strokeWidth={2.3} />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Remove screenshot"
+                  title="Remove image"
+                  onClick={() => void onUpdate(item.id, { screenshotUrl: null })}
+                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition-colors hover:bg-rose-600"
+                >
+                  <X size={12} strokeWidth={2.4} />
+                </button>
+              </div>
+              {(item.screenshotReactions?.length ?? 0) > 0 && (
+                <div className="absolute bottom-2 left-2 z-10">
+                  <NoteReactionBadges
+                    reactions={item.screenshotReactions}
+                    currentAuthor="builder"
+                    align="left"
+                    overlay
+                    onToggle={(emoji) => onToggleScreenshotReaction(item.id, emoji)}
+                  />
+                </div>
+              )}
             </div>
           )}
 
@@ -838,21 +919,50 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
             src={lightbox.url}
             alt="Full size preview"
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[80dvh] max-w-full rounded-2xl object-contain shadow-2xl"
+            className="max-h-[72dvh] max-w-full rounded-2xl object-contain shadow-2xl"
           />
-          {lightbox.onRemove && (
+          <QuickReactionBar
+            reactions={
+              lightbox.isScreenshot
+                ? item.screenshotReactions
+                : notes.find((n) => n.id === lightbox.noteId)?.reactions
+            }
+            currentAuthor="builder"
+            onToggle={(emoji) => {
+              if (lightbox.isScreenshot) {
+                return onToggleScreenshotReaction(item.id, emoji);
+              }
+              if (lightbox.noteId) {
+                return onToggleNoteReaction(item.id, lightbox.noteId, emoji);
+              }
+            }}
+          />
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                void lightbox.onRemove?.();
+                void downloadImage(lightbox.url, lightbox.filename);
               }}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-rose-600/90 px-4 py-2 text-[13px] font-semibold text-white backdrop-blur-md transition-transform active:scale-95"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white/15 px-4 py-2 text-[13px] font-semibold text-white backdrop-blur-md ring-1 ring-white/20 transition-transform active:scale-95 hover:bg-white/25"
             >
-              <Trash2 size={14} />
-              Remove Image
+              <Download size={14} />
+              Download
             </button>
-          )}
+            {lightbox.onRemove && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void lightbox.onRemove?.();
+                }}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-rose-600/90 px-4 py-2 text-[13px] font-semibold text-white backdrop-blur-md transition-transform active:scale-95"
+              >
+                <Trash2 size={14} />
+                Remove Image
+              </button>
+            )}
+          </div>
         </div>
       )}
     </article>

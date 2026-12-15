@@ -50,6 +50,7 @@ interface ItemRow {
   scope_status: ScopeStatus;
   quote_amount: number | null;
   screenshot_url: string | null;
+  screenshot_reactions_json?: string | null;
   created_at: string;
   updated_at: string;
   completed_at: string | null;
@@ -191,6 +192,7 @@ function mapItem(row: ItemRow, notes: TaskNote[]): QueueItem {
     scopeStatus: row.scope_status,
     quoteAmount: row.quote_amount,
     screenshotUrl: row.screenshot_url,
+    screenshotReactions: parseReactions(row.screenshot_reactions_json),
     notes,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -1057,6 +1059,46 @@ export default {
         }
         const updated = await listQueueFromDb(env.DB, workspaceSlug);
         return jsonResponse({ items: updated.items }, 200, origin);
+      }
+
+      // POST /api/items/:id/screenshot-reactions (Toggle emoji reaction on a task's main screenshot)
+      const screenshotReactionMatch = url.pathname.match(
+        /^\/api\/items\/([^/]+)\/screenshot-reactions$/,
+      );
+      if (screenshotReactionMatch && request.method === 'POST') {
+        const itemId = decodeURIComponent(screenshotReactionMatch[1]);
+        const body = (await request.json()) as {
+          emoji?: string;
+          author?: NoteAuthor;
+        };
+        const emoji = (body.emoji || '').trim();
+        const author: NoteAuthor = body.author === 'builder' ? 'builder' : 'client';
+        if (!emoji) {
+          return jsonResponse({ error: 'emoji is required' }, 400, origin);
+        }
+
+        const existingRow = await env.DB
+          .prepare('SELECT screenshot_reactions_json FROM items WHERE id = ?')
+          .bind(itemId)
+          .first<{ screenshot_reactions_json?: string | null }>();
+        if (!existingRow) {
+          return jsonResponse({ error: 'Item not found' }, 404, origin);
+        }
+
+        const current = parseReactions(existingRow.screenshot_reactions_json);
+        const idx = current.findIndex((r) => r.emoji === emoji && r.author === author);
+        const next =
+          idx >= 0
+            ? [...current.slice(0, idx), ...current.slice(idx + 1)]
+            : [...current, { emoji, author }];
+
+        await env.DB
+          .prepare('UPDATE items SET screenshot_reactions_json = ?, updated_at = ? WHERE id = ?')
+          .bind(JSON.stringify(next), new Date().toISOString(), itemId)
+          .run();
+
+        const updated = await getItemById(env.DB, itemId);
+        return jsonResponse({ item: updated }, 200, origin);
       }
 
       // POST /api/items/:id/notes/:noteId/reactions (Toggle emoji reaction on a note)

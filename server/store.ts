@@ -311,6 +311,32 @@ export function toggleNoteReactionInItem(
   return updated;
 }
 
+export function toggleScreenshotReactionInItem(
+  itemId: string,
+  emoji: string,
+  author: NoteAuthor,
+): QueueItem | null {
+  const data = loadStore();
+  const idx = data.items.findIndex((item) => item.id === itemId);
+  if (idx === -1) return null;
+  const existing = data.items[idx];
+  const current = existing.screenshotReactions ?? [];
+  const rIdx = current.findIndex((r) => r.emoji === emoji && r.author === author);
+  const next =
+    rIdx >= 0
+      ? [...current.slice(0, rIdx), ...current.slice(rIdx + 1)]
+      : [...current, { emoji, author }];
+
+  const updated: QueueItem = {
+    ...existing,
+    screenshotReactions: next,
+    updatedAt: new Date().toISOString(),
+  };
+  data.items[idx] = updated;
+  persistStore(data);
+  return updated;
+}
+
 export function reorderItems(workspaceSlug: string, orderedIds: string[]): QueueItem[] {
   const data = loadStore();
   const orderMap = new Map<string, number>();

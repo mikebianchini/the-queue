@@ -14,6 +14,7 @@ import {
   reorderItems,
   resetStore,
   toggleNoteReactionInItem,
+  toggleScreenshotReactionInItem,
   updateItem,
   updateNoteInItem,
   updateWorkspace,
@@ -182,6 +183,21 @@ export function queueApiPlugin(): Plugin {
             }
             const items = reorderItems(workspaceSlug, body.orderedIds);
             return sendJson(res, 200, { items });
+          }
+
+          // POST /api/items/:id/screenshot-reactions
+          const screenshotReactionMatch = url.pathname.match(
+            /^\/api\/items\/([^/]+)\/screenshot-reactions$/,
+          );
+          if (screenshotReactionMatch && req.method === 'POST') {
+            const itemId = decodeURIComponent(screenshotReactionMatch[1]);
+            const body = await readJsonBody<{ emoji?: string; author?: NoteAuthor }>(req);
+            const emoji = (body.emoji || '').trim();
+            const author: NoteAuthor = body.author === 'builder' ? 'builder' : 'client';
+            if (!emoji) return sendJson(res, 400, { error: 'emoji is required' });
+            const updated = toggleScreenshotReactionInItem(itemId, emoji, author);
+            if (!updated) return sendJson(res, 404, { error: 'Item not found' });
+            return sendJson(res, 200, { item: updated });
           }
 
           // POST /api/items/:id/notes/:noteId/reactions

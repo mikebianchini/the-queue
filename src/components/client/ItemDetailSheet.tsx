@@ -1,7 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Camera, Loader2, MessageSquare, Trash2, X } from 'lucide-react';
+import { ArrowUp, Camera, Download, Loader2, MessageSquare, Trash2, X } from 'lucide-react';
+import { downloadImage } from '../../lib/downloadImage';
 import { ItemIconBadge } from '../../lib/itemIcon';
-import { NoteReactionBadges, NoteReactionPicker } from '../NoteReactions';
+import {
+  NoteReactionBadges,
+  NoteReactionPicker,
+  QuickReactionBar,
+} from '../NoteReactions';
 import type { QueueItem } from '../../types/queue';
 
 interface ItemDetailSheetProps {
@@ -15,6 +20,7 @@ interface ItemDetailSheetProps {
   onRemoveNoteImage: (itemId: string, noteId: string) => Promise<void>;
   onRemoveScreenshot: (itemId: string) => Promise<void>;
   onToggleNoteReaction: (itemId: string, noteId: string, emoji: string) => Promise<void>;
+  onToggleScreenshotReaction: (itemId: string, emoji: string) => Promise<void>;
   onDeleteItem: (itemId: string) => Promise<void>;
 }
 
@@ -41,12 +47,16 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
   onRemoveNoteImage,
   onRemoveScreenshot,
   onToggleNoteReaction,
+  onToggleScreenshotReaction,
   onDeleteItem,
 }) => {
   const [replyText, setReplyText] = useState('');
   const [replyImage, setReplyImage] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<{
     url: string;
+    filename: string;
+    noteId?: string;
+    isScreenshot?: boolean;
     onRemove?: () => Promise<void>;
   } | null>(null);
   const [isSending, setIsSending] = useState(false);
@@ -285,12 +295,14 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
         {/* Scrollable Conversation & Attachments */}
         <div className="flex-1 space-y-4 overflow-y-auto px-6 py-4">
           {item.screenshotUrl && (
-            <div className="group relative overflow-hidden rounded-[20px]">
+            <div className="group relative rounded-[20px]">
               <button
                 type="button"
                 onClick={() =>
                   setLightbox({
                     url: item.screenshotUrl!,
+                    filename: `${item.title}-screenshot`,
+                    isScreenshot: true,
                     onRemove: async () => {
                       await onRemoveScreenshot(item.id);
                       setLightbox(null);
@@ -305,15 +317,47 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
                   className="max-h-56 w-full object-cover transition-transform duration-200 group-hover:scale-[1.01]"
                 />
               </button>
-              <button
-                type="button"
-                aria-label="Remove screenshot"
-                title="Remove image"
-                onClick={() => void onRemoveScreenshot(item.id)}
-                className="absolute right-2.5 top-2.5 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition-opacity hover:bg-rose-600"
-              >
-                <X size={14} strokeWidth={2.4} />
-              </button>
+              <div className="absolute right-2.5 top-2.5 flex items-center gap-1">
+                <NoteReactionPicker
+                  reactions={item.screenshotReactions}
+                  currentAuthor="client"
+                  align="right"
+                  variant="overlay"
+                  onToggle={(emoji) => onToggleScreenshotReaction(item.id, emoji)}
+                />
+                <button
+                  type="button"
+                  aria-label="Download image"
+                  title="Download image"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void downloadImage(item.screenshotUrl!, `${item.title}-screenshot`);
+                  }}
+                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition-colors hover:bg-black/80"
+                >
+                  <Download size={13} strokeWidth={2.3} />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Remove screenshot"
+                  title="Remove image"
+                  onClick={() => void onRemoveScreenshot(item.id)}
+                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition-colors hover:bg-rose-600"
+                >
+                  <X size={14} strokeWidth={2.4} />
+                </button>
+              </div>
+              {(item.screenshotReactions?.length ?? 0) > 0 && (
+                <div className="absolute bottom-2.5 left-2.5 z-10">
+                  <NoteReactionBadges
+                    reactions={item.screenshotReactions}
+                    currentAuthor="client"
+                    align="left"
+                    overlay
+                    onToggle={(emoji) => onToggleScreenshotReaction(item.id, emoji)}
+                  />
+                </div>
+              )}
             </div>
           )}
 
@@ -366,7 +410,7 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
                   className={`animate-row-in flex flex-col ${isClient ? 'items-end' : 'items-start'}`}
                 >
                   <div
-                    className={`max-w-[85%] overflow-hidden text-[14px] leading-relaxed ${
+                    className={`max-w-[85%] text-[14px] leading-relaxed ${
                       isClient
                         ? 'rounded-[20px] rounded-br-[6px]'
                         : 'rounded-[20px] rounded-bl-[6px]'
@@ -385,19 +429,21 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
                     }
                   >
                     {note.imageUrl && (
-                      <div className={`group/img relative overflow-hidden rounded-[14px] ${note.body ? 'mb-2' : ''}`}>
+                      <div className={`group/img relative rounded-[14px] ${note.body ? 'mb-2' : ''}`}>
                         <button
                           type="button"
                           onClick={() =>
                             setLightbox({
                               url: note.imageUrl!,
+                              filename: `${item.title}-note`,
+                              noteId: note.id,
                               onRemove: async () => {
                                 await onRemoveNoteImage(item.id, note.id);
                                 setLightbox(null);
                               },
                             })
                           }
-                          className="block w-full cursor-zoom-in overflow-hidden"
+                          className="block w-full cursor-zoom-in overflow-hidden rounded-[14px]"
                         >
                           <img
                             src={note.imageUrl}
@@ -405,28 +451,62 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
                             className="max-h-52 w-full object-cover"
                           />
                         </button>
-                        <button
-                          type="button"
-                          aria-label="Remove image from note"
-                          title="Remove image"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void onRemoveNoteImage(item.id, note.id);
-                          }}
-                          className="absolute right-1.5 top-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition-colors hover:bg-rose-600"
-                        >
-                          <X size={12} strokeWidth={2.4} />
-                        </button>
+                        <div className="absolute right-1.5 top-1.5 flex items-center gap-1">
+                          <NoteReactionPicker
+                            reactions={note.reactions}
+                            currentAuthor="client"
+                            align="right"
+                            variant="overlay"
+                            onToggle={(emoji) => onToggleNoteReaction(item.id, note.id, emoji)}
+                          />
+                          <button
+                            type="button"
+                            aria-label="Download image"
+                            title="Download image"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void downloadImage(note.imageUrl!, `${item.title}-note`);
+                            }}
+                            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition-colors hover:bg-black/80"
+                          >
+                            <Download size={12} strokeWidth={2.3} />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Remove image from note"
+                            title="Remove image"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void onRemoveNoteImage(item.id, note.id);
+                            }}
+                            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition-colors hover:bg-rose-600"
+                          >
+                            <X size={12} strokeWidth={2.4} />
+                          </button>
+                        </div>
+                        {(note.reactions?.length ?? 0) > 0 && (
+                          <div className="absolute bottom-2 left-2 z-10">
+                            <NoteReactionBadges
+                              reactions={note.reactions}
+                              currentAuthor="client"
+                              align="left"
+                              overlay
+                              onToggle={(emoji) => onToggleNoteReaction(item.id, note.id, emoji)}
+                            />
+                          </div>
+                        )}
                       </div>
                     )}
                     {note.body && <p className="whitespace-pre-wrap">{note.body}</p>}
                   </div>
-                  <NoteReactionBadges
-                    reactions={note.reactions}
-                    currentAuthor="client"
-                    align={isClient ? 'right' : 'left'}
-                    onToggle={(emoji) => onToggleNoteReaction(item.id, note.id, emoji)}
-                  />
+                  {!note.imageUrl && (
+                    <NoteReactionBadges
+                      reactions={note.reactions}
+                      currentAuthor="client"
+                      align={isClient ? 'right' : 'left'}
+                      onToggle={(emoji) => onToggleNoteReaction(item.id, note.id, emoji)}
+                    />
+                  )}
                   <div className="mt-1 flex items-center gap-2 px-1">
                     <span
                       className="text-[11px]"
@@ -575,21 +655,50 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
             src={lightbox.url}
             alt="Full size preview"
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[78dvh] max-w-full rounded-2xl object-contain shadow-2xl"
+            className="max-h-[70dvh] max-w-full rounded-2xl object-contain shadow-2xl"
           />
-          {lightbox.onRemove && (
+          <QuickReactionBar
+            reactions={
+              lightbox.isScreenshot
+                ? item.screenshotReactions
+                : notes.find((n) => n.id === lightbox.noteId)?.reactions
+            }
+            currentAuthor="client"
+            onToggle={(emoji) => {
+              if (lightbox.isScreenshot) {
+                return onToggleScreenshotReaction(item.id, emoji);
+              }
+              if (lightbox.noteId) {
+                return onToggleNoteReaction(item.id, lightbox.noteId, emoji);
+              }
+            }}
+          />
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                void lightbox.onRemove?.();
+                void downloadImage(lightbox.url, lightbox.filename);
               }}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-rose-600/90 px-4 py-2 text-[13px] font-semibold text-white backdrop-blur-md transition-transform active:scale-95"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white/15 px-4 py-2 text-[13px] font-semibold text-white backdrop-blur-md ring-1 ring-white/20 transition-transform active:scale-95 hover:bg-white/25"
             >
-              <Trash2 size={14} />
-              Remove Image
+              <Download size={14} />
+              Download
             </button>
-          )}
+            {lightbox.onRemove && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void lightbox.onRemove?.();
+                }}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-rose-600/90 px-4 py-2 text-[13px] font-semibold text-white backdrop-blur-md transition-transform active:scale-95"
+              >
+                <Trash2 size={14} />
+                Remove Image
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

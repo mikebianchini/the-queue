@@ -390,6 +390,44 @@ export async function toggleNoteReaction(
   }
 }
 
+export async function toggleScreenshotReaction(
+  itemId: string,
+  emoji: string,
+  author: NoteAuthor,
+): Promise<QueueItem> {
+  try {
+    const res = await fetch(
+      `${API_BASE}/api/items/${encodeURIComponent(itemId)}/screenshot-reactions`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ emoji, author }),
+      },
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as { item: QueueItem };
+    return data.item;
+  } catch {
+    const local = readLocalFallback();
+    const idx = local.items.findIndex((i) => i.id === itemId);
+    if (idx === -1) throw new Error('Item not found');
+    const current = local.items[idx].screenshotReactions ?? [];
+    const rIdx = current.findIndex((r) => r.emoji === emoji && r.author === author);
+    const next =
+      rIdx >= 0
+        ? [...current.slice(0, rIdx), ...current.slice(rIdx + 1)]
+        : [...current, { emoji, author }];
+    const updated: QueueItem = {
+      ...local.items[idx],
+      screenshotReactions: next,
+      updatedAt: new Date().toISOString(),
+    };
+    local.items[idx] = updated;
+    writeLocalFallback(local);
+    return updated;
+  }
+}
+
 export async function dispatchToAgentApi(params: {
   itemId: string;
   agent: DispatchAgent;
