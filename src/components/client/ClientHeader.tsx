@@ -9,6 +9,7 @@ interface ClientHeaderProps {
   workspaceName: string;
   workspaceLogoUrl?: string | null;
   workspaceTitleFont?: string;
+  workspaceAccentColor?: string;
   activeTab: ClientTab;
   onTabChange: (tab: ClientTab) => void;
 }
@@ -17,6 +18,7 @@ export const ClientHeader: React.FC<ClientHeaderProps> = ({
   workspaceName,
   workspaceLogoUrl,
   workspaceTitleFont,
+  workspaceAccentColor,
   activeTab,
   onTabChange,
 }) => {
@@ -73,14 +75,23 @@ export const ClientHeader: React.FC<ClientHeaderProps> = ({
                 alt={`${workspaceName} logo`}
                 className="h-7 w-7 shrink-0 rounded-[8px] object-cover"
                 style={{
-                  boxShadow:
-                    '0 3px 10px rgba(15, 23, 42, 0.2), 0 1px 2px rgba(15, 23, 42, 0.12)',
+                  boxShadow: workspaceAccentColor
+                    ? `0 0 0 1.5px ${workspaceAccentColor}55, 0 3px 10px rgba(15, 23, 42, 0.2)`
+                    : '0 3px 10px rgba(15, 23, 42, 0.2), 0 1px 2px rgba(15, 23, 42, 0.12)',
                 }}
               />
             ) : (
               <span
                 className="liquid-glass-card flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-[11px] font-bold"
-                style={{ color: 'var(--text-primary)' }}
+                style={
+                  workspaceAccentColor
+                    ? {
+                        backgroundColor: `${workspaceAccentColor}20`,
+                        color: workspaceAccentColor,
+                        border: `1px solid ${workspaceAccentColor}45`,
+                      }
+                    : { color: 'var(--text-primary)' }
+                }
               >
                 {workspaceName.slice(0, 2).toUpperCase()}
               </span>

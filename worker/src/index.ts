@@ -14,6 +14,7 @@ import type {
 } from '../../src/types/queue';
 import { createSeedItems, SEED_WORKSPACES } from '../../src/lib/seed';
 import { buildClaudeCodePrompt } from '../../src/lib/promptBuilder';
+import { extractClientBrand } from './brandImport';
 import {
   analyzeWorkerIntake,
   generateTitleFromTaskInput,
@@ -39,6 +40,9 @@ interface WorkspaceRow {
   title_font: string | null;
   repo_path: string | null;
   github_repo: string | null;
+  website_url?: string | null;
+  accent_color?: string | null;
+  google_font_url?: string | null;
   claude_project_url: string | null;
   claude_fire_url: string | null;
 }
@@ -155,6 +159,9 @@ function mapWorkspace(row: WorkspaceRow): Workspace {
     titleFont: row.title_font ?? undefined,
     repoPath: row.repo_path ?? undefined,
     githubRepo: row.github_repo ?? undefined,
+    websiteUrl: row.website_url ?? undefined,
+    accentColor: row.accent_color ?? undefined,
+    googleFontUrl: row.google_font_url ?? undefined,
     claudeProjectUrl: row.claude_project_url ?? undefined,
     claudeFireUrl: row.claude_fire_url ?? undefined,
   };
@@ -305,7 +312,7 @@ async function listQueueFromDb(
 
   const wsResult = await db
     .prepare(
-      'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo, claude_project_url, claude_fire_url FROM workspaces ORDER BY created_at ASC',
+      'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo, website_url, accent_color, google_font_url, claude_project_url, claude_fire_url FROM workspaces ORDER BY created_at ASC',
     )
     .all<WorkspaceRow>();
 
@@ -614,6 +621,27 @@ export default {
         return jsonResponse({ ok: true, service: 'the-queue' }, 200, origin);
       }
 
+      // POST /api/workspaces/import-brand (Auto-pull logo, font, accent, name & tagline from website + GitHub repo)
+      if (url.pathname === '/api/workspaces/import-brand' && request.method === 'POST') {
+        const body = (await request.json()) as {
+          websiteUrl?: string;
+          githubRepo?: string;
+        };
+        if (!body.websiteUrl?.trim() && !body.githubRepo?.trim()) {
+          return jsonResponse(
+            { error: 'Enter a Website URL or GitHub Repo first.' },
+            400,
+            origin,
+          );
+        }
+        const brand = await extractClientBrand({
+          websiteUrl: body.websiteUrl,
+          githubRepo: body.githubRepo,
+          githubToken: env.GITHUB_TOKEN,
+        });
+        return jsonResponse({ brand }, 200, origin);
+      }
+
       // POST /api/workspaces (Create client workspace)
       if (url.pathname === '/api/workspaces' && request.method === 'POST') {
         const body = (await request.json()) as {
@@ -624,6 +652,9 @@ export default {
           titleFont?: string | null;
           repoPath?: string | null;
           githubRepo?: string | null;
+          websiteUrl?: string | null;
+          accentColor?: string | null;
+          googleFontUrl?: string | null;
           claudeProjectUrl?: string | null;
           claudeFireUrl?: string | null;
         };
@@ -639,8 +670,8 @@ export default {
 
         await env.DB
           .prepare(
-            `INSERT INTO workspaces (slug, name, subtitle, logo_url, title_font, repo_path, github_repo, claude_project_url, claude_fire_url)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `INSERT INTO workspaces (slug, name, subtitle, logo_url, title_font, repo_path, github_repo, website_url, accent_color, google_font_url, claude_project_url, claude_fire_url)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(slug) DO UPDATE SET
                name = excluded.name,
                subtitle = excluded.subtitle,
@@ -648,6 +679,9 @@ export default {
                title_font = excluded.title_font,
                repo_path = excluded.repo_path,
                github_repo = excluded.github_repo,
+               website_url = excluded.website_url,
+               accent_color = excluded.accent_color,
+               google_font_url = excluded.google_font_url,
                claude_project_url = excluded.claude_project_url,
                claude_fire_url = excluded.claude_fire_url`,
           )
@@ -659,6 +693,9 @@ export default {
             body.titleFont?.trim() || null,
             body.repoPath?.trim() || null,
             body.githubRepo?.trim() || null,
+            body.websiteUrl?.trim() || null,
+            body.accentColor?.trim() || null,
+            body.googleFontUrl?.trim() || null,
             body.claudeProjectUrl?.trim() || null,
             body.claudeFireUrl?.trim() || null,
           )
@@ -666,7 +703,7 @@ export default {
 
         const row = await env.DB
           .prepare(
-            'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo, claude_project_url, claude_fire_url FROM workspaces WHERE slug = ?',
+            'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo, website_url, accent_color, google_font_url, claude_project_url, claude_fire_url FROM workspaces WHERE slug = ?',
           )
           .bind(slug)
           .first<WorkspaceRow>();
@@ -679,7 +716,7 @@ export default {
         const slug = decodeURIComponent(wsMatch[1]).toLowerCase();
         const existing = await env.DB
           .prepare(
-            'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo, claude_project_url, claude_fire_url FROM workspaces WHERE slug = ?',
+            'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo, website_url, accent_color, google_font_url, claude_project_url, claude_fire_url FROM workspaces WHERE slug = ?',
           )
           .bind(slug)
           .first<WorkspaceRow>();
@@ -694,6 +731,9 @@ export default {
           titleFont?: string | null;
           repoPath?: string | null;
           githubRepo?: string | null;
+          websiteUrl?: string | null;
+          accentColor?: string | null;
+          googleFontUrl?: string | null;
           claudeProjectUrl?: string | null;
           claudeFireUrl?: string | null;
         };
@@ -708,6 +748,14 @@ export default {
           patch.repoPath !== undefined ? patch.repoPath?.trim() || null : existing.repo_path;
         const nextGithubRepo =
           patch.githubRepo !== undefined ? patch.githubRepo?.trim() || null : existing.github_repo;
+        const nextWebsiteUrl =
+          patch.websiteUrl !== undefined ? patch.websiteUrl?.trim() || null : (existing.website_url ?? null);
+        const nextAccentColor =
+          patch.accentColor !== undefined ? patch.accentColor?.trim() || null : (existing.accent_color ?? null);
+        const nextGoogleFontUrl =
+          patch.googleFontUrl !== undefined
+            ? patch.googleFontUrl?.trim() || null
+            : (existing.google_font_url ?? null);
         const nextClaudeUrl =
           patch.claudeProjectUrl !== undefined
             ? patch.claudeProjectUrl?.trim() || null
@@ -719,7 +767,7 @@ export default {
 
         await env.DB
           .prepare(
-            'UPDATE workspaces SET name = ?, subtitle = ?, logo_url = ?, title_font = ?, repo_path = ?, github_repo = ?, claude_project_url = ?, claude_fire_url = ? WHERE slug = ?',
+            'UPDATE workspaces SET name = ?, subtitle = ?, logo_url = ?, title_font = ?, repo_path = ?, github_repo = ?, website_url = ?, accent_color = ?, google_font_url = ?, claude_project_url = ?, claude_fire_url = ? WHERE slug = ?',
           )
           .bind(
             nextName,
@@ -728,26 +776,23 @@ export default {
             nextFont,
             nextRepoPath,
             nextGithubRepo,
+            nextWebsiteUrl,
+            nextAccentColor,
+            nextGoogleFontUrl,
             nextClaudeUrl,
             nextFireUrl,
             slug,
           )
           .run();
 
+        const updatedRow = await env.DB
+          .prepare(
+            'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo, website_url, accent_color, google_font_url, claude_project_url, claude_fire_url FROM workspaces WHERE slug = ?',
+          )
+          .bind(slug)
+          .first<WorkspaceRow>();
         return jsonResponse(
-          {
-            workspace: {
-              slug,
-              name: nextName,
-              subtitle: nextSubtitle ?? undefined,
-              logoUrl: nextLogo ?? undefined,
-              titleFont: nextFont ?? undefined,
-              repoPath: nextRepoPath ?? undefined,
-              githubRepo: nextGithubRepo ?? undefined,
-              claudeProjectUrl: nextClaudeUrl ?? undefined,
-              claudeFireUrl: nextFireUrl ?? undefined,
-            },
-          },
+          { workspace: updatedRow ? mapWorkspace(updatedRow) : { slug, name: nextName } },
           200,
           origin,
         );

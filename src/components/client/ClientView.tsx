@@ -75,6 +75,21 @@ export const ClientView: React.FC<ClientViewProps> = ({
     void loadData();
   }, [loadData]);
 
+  // Dynamically load pulled Google Font for this client workspace if configured
+  useEffect(() => {
+    const href = workspace?.googleFontUrl?.trim();
+    if (!href) return;
+    const id = 'client-workspace-google-font';
+    let link = document.getElementById(id) as HTMLLinkElement | null;
+    if (!link) {
+      link = document.createElement('link');
+      link.id = id;
+      link.rel = 'stylesheet';
+      document.head.appendChild(link);
+    }
+    link.href = href;
+  }, [workspace?.googleFontUrl]);
+
   const handlePullRefresh = useCallback(async () => {
     try {
       await loadData();
@@ -316,6 +331,7 @@ export const ClientView: React.FC<ClientViewProps> = ({
               workspace?.titleFont ??
               (workspaceSlug === 'gfuchselite' ? 'Allo' : undefined)
             }
+            workspaceAccentColor={workspace?.accentColor}
             activeTab={activeTab}
             onTabChange={setActiveTab}
           />

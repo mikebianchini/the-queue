@@ -29,6 +29,9 @@ export interface Workspace {
   titleFont?: string;
   repoPath?: string;
   githubRepo?: string;
+  websiteUrl?: string;
+  accentColor?: string;
+  googleFontUrl?: string;
   claudeProjectUrl?: string;
   claudeFireUrl?: string;
 }
@@ -41,8 +44,25 @@ export interface UpsertWorkspaceInput {
   titleFont?: string | null;
   repoPath?: string | null;
   githubRepo?: string | null;
+  websiteUrl?: string | null;
+  accentColor?: string | null;
+  googleFontUrl?: string | null;
   claudeProjectUrl?: string | null;
   claudeFireUrl?: string | null;
+}
+
+export interface ExtractedBrand {
+  name?: string;
+  subtitle?: string;
+  logoUrl?: string | null;
+  titleFont?: string;
+  googleFontUrl?: string;
+  accentColor?: string;
+  swatches: string[];
+  websiteUrl?: string;
+  githubRepo?: string;
+  repoPath?: string;
+  sources: string[];
 }
 
 export type DispatchAgent = 'claude_cloud' | 'claude_local' | 'antigravity' | 'claude_project';

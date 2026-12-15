@@ -2,13 +2,16 @@ import React, { useRef, useState } from 'react';
 import {
   Camera,
   Check,
+  Globe,
   Link2,
   Loader2,
   Pencil,
   Plus,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
+import { importWorkspaceBrandApi } from '../../lib/api';
 import type { UpsertWorkspaceInput, Workspace } from '../../types/queue';
 
 interface ClientManagerModalProps {
@@ -49,11 +52,20 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
   const [slugTouched, setSlugTouched] = useState(false);
   const [subtitle, setSubtitle] = useState('');
   const [titleFont, setTitleFont] = useState('');
+  const [googleFontUrl, setGoogleFontUrl] = useState('');
+  const [accentColor, setAccentColor] = useState('');
+  const [swatches, setSwatches] = useState<string[]>([]);
+  const [websiteUrl, setWebsiteUrl] = useState('');
   const [repoPath, setRepoPath] = useState('');
   const [githubRepo, setGithubRepo] = useState('');
   const [claudeProjectUrl, setClaudeProjectUrl] = useState('');
   const [claudeFireUrl, setClaudeFireUrl] = useState('');
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [isPullingBrand, setIsPullingBrand] = useState(false);
+  const [brandPullNotice, setBrandPullNotice] = useState<{
+    message: string;
+    isError?: boolean;
+  } | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmDeleteSlug, setConfirmDeleteSlug] = useState<string | null>(null);
   const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
@@ -69,10 +81,16 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
     setSlugTouched(false);
     setSubtitle('');
     setTitleFont('');
+    setGoogleFontUrl('');
+    setAccentColor('');
+    setSwatches([]);
+    setWebsiteUrl('');
     setRepoPath('');
     setGithubRepo('');
     setClaudeProjectUrl('');
+    setClaudeFireUrl('');
     setLogoUrl(null);
+    setBrandPullNotice(null);
   };
 
   const startAdd = () => {
@@ -88,11 +106,62 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
     setSlugTouched(true);
     setSubtitle(ws.subtitle ?? '');
     setTitleFont(ws.titleFont ?? '');
+    setGoogleFontUrl(ws.googleFontUrl ?? '');
+    setAccentColor(ws.accentColor ?? '');
+    setSwatches(ws.accentColor ? [ws.accentColor] : []);
+    setWebsiteUrl(ws.websiteUrl ?? '');
     setRepoPath(ws.repoPath ?? '');
     setGithubRepo(ws.githubRepo ?? '');
     setClaudeProjectUrl(ws.claudeProjectUrl ?? '');
     setClaudeFireUrl(ws.claudeFireUrl ?? '');
     setLogoUrl(ws.logoUrl ?? null);
+    setBrandPullNotice(null);
+  };
+
+  const handlePullBrand = async () => {
+    if ((!websiteUrl.trim() && !githubRepo.trim()) || isPullingBrand) return;
+    setIsPullingBrand(true);
+    setBrandPullNotice(null);
+    try {
+      const brand = await importWorkspaceBrandApi({
+        websiteUrl: websiteUrl.trim() || undefined,
+        githubRepo: githubRepo.trim() || undefined,
+      });
+
+      if (brand.name && (!name.trim() || isAdding)) {
+        setName(brand.name);
+        if (!editingSlug && !slugTouched) {
+          setSlug(slugify(brand.name));
+        }
+      }
+      if (brand.subtitle) setSubtitle(brand.subtitle);
+      if (brand.logoUrl) setLogoUrl(brand.logoUrl);
+      if (brand.titleFont) setTitleFont(brand.titleFont);
+      if (brand.googleFontUrl) setGoogleFontUrl(brand.googleFontUrl);
+      if (brand.accentColor) setAccentColor(brand.accentColor);
+      if (brand.swatches?.length > 0) setSwatches(brand.swatches);
+      if (brand.websiteUrl) setWebsiteUrl(brand.websiteUrl);
+      if (brand.githubRepo) setGithubRepo(brand.githubRepo);
+      if (brand.repoPath && !repoPath.trim()) setRepoPath(brand.repoPath);
+
+      if (brand.sources.length > 0) {
+        setBrandPullNotice({
+          message: `Pulled details from ${brand.sources.join(' & ')}`,
+        });
+      } else {
+        setBrandPullNotice({
+          message: 'Could not reach that URL or repo — double-check the address.',
+          isError: true,
+        });
+      }
+    } catch (err) {
+      setBrandPullNotice({
+        message: err instanceof Error ? err.message : 'Brand import failed',
+        isError: true,
+      });
+    } finally {
+      setIsPullingBrand(false);
+    }
   };
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -118,6 +187,9 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
         name: name.trim(),
         subtitle: subtitle.trim(),
         titleFont: titleFont || null,
+        googleFontUrl: googleFontUrl.trim() || null,
+        accentColor: accentColor.trim() || null,
+        websiteUrl: websiteUrl.trim() || null,
         repoPath: repoPath.trim() || null,
         githubRepo: githubRepo.trim() || null,
         claudeProjectUrl: claudeProjectUrl.trim() || null,
@@ -214,6 +286,99 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
                 >
                   Cancel
                 </button>
+              </div>
+
+              {/* Auto-Pull Brand & Details from Website + GitHub Repo */}
+              <div
+                className="space-y-3 rounded-[18px] p-3.5"
+                style={{
+                  backgroundColor: 'var(--glass-subtle)',
+                  border: '1px solid var(--border-hairline)',
+                }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Globe size={13} style={{ color: 'var(--text-tertiary)' }} />
+                    <span
+                      className="text-[11px] font-semibold uppercase tracking-[0.06em]"
+                      style={{ color: 'var(--text-tertiary)' }}
+                    >
+                      Auto-Fill from Repo &amp; Website
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={(!websiteUrl.trim() && !githubRepo.trim()) || isPullingBrand}
+                    onClick={() => void handlePullBrand()}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-semibold transition-transform active:scale-95 disabled:opacity-40"
+                    style={{
+                      backgroundColor: 'var(--accent-ink)',
+                      color: 'var(--accent-ink-fg)',
+                    }}
+                  >
+                    {isPullingBrand ? (
+                      <Loader2 size={12} className="animate-spin" />
+                    ) : (
+                      <Sparkles size={12} />
+                    )}
+                    <span>{isPullingBrand ? 'Scanning…' : 'Pull Brand & Details'}</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <label
+                      className="text-[11px] font-semibold"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      Client Website URL
+                    </label>
+                    <input
+                      type="text"
+                      value={websiteUrl}
+                      onChange={(e) => setWebsiteUrl(e.target.value)}
+                      placeholder="https://clientwebsite.com"
+                      className="w-full rounded-[12px] px-3 py-2 text-[13px] outline-none"
+                      style={{
+                        backgroundColor: 'var(--glass-surface-strong)',
+                        color: 'var(--text-primary)',
+                        border: '1px solid var(--border-hairline)',
+                      }}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label
+                      className="text-[11px] font-semibold"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      GitHub Repo
+                    </label>
+                    <input
+                      type="text"
+                      value={githubRepo}
+                      onChange={(e) => setGithubRepo(e.target.value)}
+                      placeholder="owner/repo"
+                      className="w-full rounded-[12px] px-3 py-2 text-[13px] outline-none"
+                      style={{
+                        backgroundColor: 'var(--glass-surface-strong)',
+                        color: 'var(--text-primary)',
+                        border: '1px solid var(--border-hairline)',
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {brandPullNotice && (
+                  <div
+                    className={`rounded-[12px] px-3 py-1.5 text-[11.5px] font-medium ${
+                      brandPullNotice.isError
+                        ? 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                        : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                    }`}
+                  >
+                    {brandPullNotice.message}
+                  </div>
+                )}
               </div>
 
               {/* Logo Picker */}
@@ -344,30 +509,84 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
                 />
               </div>
 
-              {/* Title Font */}
-              <div className="space-y-1">
-                <label
-                  className="text-[12px] font-semibold"
-                  style={{ color: 'var(--text-secondary)' }}
-                >
-                  Client Title Font
-                </label>
-                <select
-                  value={titleFont}
-                  onChange={(e) => setTitleFont(e.target.value)}
-                  className="w-full rounded-[14px] px-3.5 py-2.5 text-[14px] outline-none"
-                  style={{
-                    backgroundColor: 'var(--glass-subtle)',
-                    color: 'var(--text-primary)',
-                    border: '1px solid var(--border-hairline)',
-                  }}
-                >
-                  {FONT_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+              {/* Title Font & Accent Color */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <label
+                    className="text-[12px] font-semibold"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    Client Title Font
+                  </label>
+                  <select
+                    value={titleFont}
+                    onChange={(e) => setTitleFont(e.target.value)}
+                    className="w-full rounded-[14px] px-3.5 py-2.5 text-[14px] outline-none"
+                    style={{
+                      backgroundColor: 'var(--glass-subtle)',
+                      color: 'var(--text-primary)',
+                      border: '1px solid var(--border-hairline)',
+                    }}
+                  >
+                    {FONT_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                    {titleFont &&
+                      !FONT_OPTIONS.some((o) => o.value === titleFont) && (
+                        <option value={titleFont}>{titleFont} (Pulled)</option>
+                      )}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    className="text-[12px] font-semibold"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    Brand Accent Color
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={accentColor || '#10B981'}
+                      onChange={(e) => setAccentColor(e.target.value.toUpperCase())}
+                      aria-label="Pick brand accent color"
+                      className="h-10 w-10 shrink-0 cursor-pointer rounded-[12px] border-0 bg-transparent p-0"
+                    />
+                    <input
+                      type="text"
+                      value={accentColor}
+                      onChange={(e) => setAccentColor(e.target.value)}
+                      placeholder="#10B981"
+                      className="min-w-0 flex-1 rounded-[14px] px-3 py-2.5 font-mono text-[13px] outline-none"
+                      style={{
+                        backgroundColor: 'var(--glass-subtle)',
+                        color: 'var(--text-primary)',
+                        border: '1px solid var(--border-hairline)',
+                      }}
+                    />
+                  </div>
+                  {swatches.length > 0 && (
+                    <div className="flex items-center gap-1.5 pt-1">
+                      {swatches.map((hex) => (
+                        <button
+                          key={hex}
+                          type="button"
+                          onClick={() => setAccentColor(hex)}
+                          title={hex}
+                          className={`h-5 w-5 cursor-pointer rounded-full border-2 transition-transform hover:scale-110 ${
+                            accentColor.toUpperCase() === hex.toUpperCase()
+                              ? 'scale-110 border-zinc-900 dark:border-white'
+                              : 'border-transparent'
+                          }`}
+                          style={{ backgroundColor: hex }}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
 
               {/* Project Binding for Claude Code & Antigravity */}
