@@ -16,6 +16,7 @@ import { createSeedItems, SEED_WORKSPACES } from '../../src/lib/seed';
 import { buildClaudeCodePrompt } from '../../src/lib/promptBuilder';
 import { analyzeWorkerIntake } from './intake';
 import { handleMcpRequest } from './mcp';
+import { handleClientMcpRequest, keysMatch, mcpKeySecretName } from './clientMcp';
 
 export interface Env {
   DB: D1Database;
@@ -693,6 +694,43 @@ export default {
         await env.DB.prepare('DELETE FROM items WHERE workspace_slug = ?').bind(slug).run();
         await env.DB.prepare('DELETE FROM workspaces WHERE slug = ?').bind(slug).run();
         return jsonResponse({ deleted: true }, 200, origin);
+      }
+
+      // Per-client MCP link for that client's Claude project: /mcp/c/<slug>/<key>
+      const clientMcpMatch = url.pathname.match(/^\/mcp\/c\/([a-z0-9-]+)\/([^/]+)$/);
+      if (clientMcpMatch) {
+        const slug = clientMcpMatch[1];
+        const expected = (env as unknown as Record<string, unknown>)[mcpKeySecretName(slug)];
+        // Unknown client, unset key, short key, or wrong key all look the same.
+        if (
+          typeof expected !== 'string' ||
+          expected.trim().length < 32 ||
+          !keysMatch(decodeURIComponent(clientMcpMatch[2]), expected.trim())
+        ) {
+          return new Response('Not found', { status: 404 });
+        }
+        const ws = await env.DB
+          .prepare('SELECT name FROM workspaces WHERE slug = ?')
+          .bind(slug)
+          .first<{ name: string }>();
+        if (!ws) {
+          return new Response('Not found', { status: 404 });
+        }
+        const ownItem = async (id: string) => {
+          const item = id ? await getItemById(env.DB, id) : null;
+          return item && item.workspaceSlug === slug ? item : null;
+        };
+        return handleClientMcpRequest(request, ws.name, {
+          listItems: async (status) => (await listQueueFromDb(env.DB, slug, status)).items,
+          getItem: ownItem,
+          updateStatus: async (id, status) =>
+            (await ownItem(id)) ? patchItemInDb(env.DB, id, { status }) : null,
+          addBuilderNote: async (id, body) => {
+            if (!(await ownItem(id))) return null;
+            const res = await addNoteInDb(env.DB, id, { author: 'builder', body });
+            return res?.item ?? null;
+          },
+        });
       }
 
       // Live MCP endpoint for Antigravity & Claude Code
