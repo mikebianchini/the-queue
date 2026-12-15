@@ -222,7 +222,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
             borderColor: 'var(--border-hairline)',
           }}
         >
-          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-6 py-4">
+          <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-4 px-6 py-4">
             <div>
               <div className="flex flex-wrap items-center gap-3">
                 <BrandLockup size="lg" />
@@ -287,7 +287,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
           </div>
         </header>
 
-        <main className="mx-auto max-w-5xl space-y-6 px-6 py-7">
+        <main className="mx-auto max-w-3xl space-y-6 px-6 py-7">
           {/* Quiet Liquid Glass Summary Strip */}
           <div className="liquid-glass-group grid grid-cols-3 divide-x rounded-[22px]"
             style={{ borderColor: 'var(--glass-border-outer)' }}
