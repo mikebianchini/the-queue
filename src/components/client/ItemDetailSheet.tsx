@@ -6,6 +6,7 @@ import type { QueueItem } from '../../types/queue';
 interface ItemDetailSheetProps {
   item: QueueItem | null;
   workspaceName: string;
+  autoFocusReply?: boolean;
   onClose: () => void;
   onAddNote: (itemId: string, body: string, imageUrl: string | null) => Promise<void>;
   onDeleteItem: (itemId: string) => Promise<void>;
@@ -26,6 +27,7 @@ function formatRelativeTime(iso: string): string {
 export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
   item,
   workspaceName,
+  autoFocusReply = false,
   onClose,
   onAddNote,
   onDeleteItem,
@@ -37,11 +39,15 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const replyInputRef = useRef<HTMLInputElement>(null);
   const threadEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setConfirmDelete(false);
-  }, [item?.id]);
+    if (item && autoFocusReply) {
+      window.setTimeout(() => replyInputRef.current?.focus(), 220);
+    }
+  }, [item?.id, autoFocusReply]);
 
   useEffect(() => {
     if (!item) return;
@@ -383,6 +389,7 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
             </button>
 
             <input
+              ref={replyInputRef}
               type="text"
               value={replyText}
               onChange={(e) => setReplyText(e.target.value)}

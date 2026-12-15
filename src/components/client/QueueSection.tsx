@@ -7,7 +7,8 @@ interface QueueSectionProps {
   label: string;
   mode: 'building' | 'queued';
   items: QueueItem[];
-  onOpen: (item: QueueItem) => void;
+  onOpen: (item: QueueItem, focusReply?: boolean) => void;
+  onDelete?: (item: QueueItem) => void;
   onReorder?: (orderedIds: string[]) => void;
   showSubmittingShimmer?: boolean;
 }
@@ -17,6 +18,7 @@ export const QueueSection: React.FC<QueueSectionProps> = ({
   mode,
   items,
   onOpen,
+  onDelete,
   onReorder,
   showSubmittingShimmer = false,
 }) => {
@@ -230,6 +232,7 @@ export const QueueSection: React.FC<QueueSectionProps> = ({
                   item={item}
                   mode={mode}
                   onOpen={onOpen}
+                  onDelete={onDelete}
                   isDragging={isDragging}
                   onDragHandlePointerDown={
                     onReorder && localItems.length > 1
