@@ -12,6 +12,7 @@ import type {
   Workspace,
 } from '../../src/types/queue';
 import { createSeedItems, SEED_WORKSPACES } from '../../src/lib/seed';
+import { buildClaudeCodePrompt } from '../../src/lib/promptBuilder';
 import { analyzeWorkerIntake } from './intake';
 import { handleMcpRequest } from './mcp';
 
@@ -32,6 +33,7 @@ interface WorkspaceRow {
   repo_path: string | null;
   github_repo: string | null;
   claude_project_url: string | null;
+  claude_fire_url: string | null;
 }
 
 interface ItemRow {
@@ -94,6 +96,27 @@ function mapDispatch(row: DispatchRow): AgentDispatch {
   };
 }
 
+const CLAUDE_FIRE_BETA = 'experimental-cc-routine-2026-04-01';
+
+/** Worker secret holding a client's scheduled-task API token, e.g. CLAUDE_FIRE_TOKEN_GFUCHSELITE */
+function fireTokenSecretName(slug: string): string {
+  return `CLAUDE_FIRE_TOKEN_${slug.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}`;
+}
+
+/** Only ever send a client's token to Anthropic's routine fire endpoint. */
+function isClaudeFireUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    return (
+      u.protocol === 'https:' &&
+      u.hostname === 'api.anthropic.com' &&
+      /^\/v1\/claude_code\/routines\/[^/]+\/fire$/.test(u.pathname)
+    );
+  } catch {
+    return false;
+  }
+}
+
 function corsHeaders(origin: string): HeadersInit {
   return {
     'Access-Control-Allow-Origin': origin,
@@ -122,6 +145,7 @@ function mapWorkspace(row: WorkspaceRow): Workspace {
     repoPath: row.repo_path ?? undefined,
     githubRepo: row.github_repo ?? undefined,
     claudeProjectUrl: row.claude_project_url ?? undefined,
+    claudeFireUrl: row.claude_fire_url ?? undefined,
   };
 }
 
@@ -241,7 +265,7 @@ async function listQueueFromDb(
 
   const wsResult = await db
     .prepare(
-      'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo, claude_project_url FROM workspaces ORDER BY created_at ASC',
+      'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo, claude_project_url, claude_fire_url FROM workspaces ORDER BY created_at ASC',
     )
     .all<WorkspaceRow>();
 
@@ -515,6 +539,7 @@ export default {
           repoPath?: string | null;
           githubRepo?: string | null;
           claudeProjectUrl?: string | null;
+          claudeFireUrl?: string | null;
         };
         const name = (body.name || '').trim();
         const slug = (body.slug || name)
@@ -528,8 +553,8 @@ export default {
 
         await env.DB
           .prepare(
-            `INSERT INTO workspaces (slug, name, subtitle, logo_url, title_font, repo_path, github_repo, claude_project_url)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            `INSERT INTO workspaces (slug, name, subtitle, logo_url, title_font, repo_path, github_repo, claude_project_url, claude_fire_url)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(slug) DO UPDATE SET
                name = excluded.name,
                subtitle = excluded.subtitle,
@@ -537,7 +562,8 @@ export default {
                title_font = excluded.title_font,
                repo_path = excluded.repo_path,
                github_repo = excluded.github_repo,
-               claude_project_url = excluded.claude_project_url`,
+               claude_project_url = excluded.claude_project_url,
+               claude_fire_url = excluded.claude_fire_url`,
           )
           .bind(
             slug,
@@ -548,12 +574,13 @@ export default {
             body.repoPath?.trim() || null,
             body.githubRepo?.trim() || null,
             body.claudeProjectUrl?.trim() || null,
+            body.claudeFireUrl?.trim() || null,
           )
           .run();
 
         const row = await env.DB
           .prepare(
-            'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo, claude_project_url FROM workspaces WHERE slug = ?',
+            'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo, claude_project_url, claude_fire_url FROM workspaces WHERE slug = ?',
           )
           .bind(slug)
           .first<WorkspaceRow>();
@@ -566,7 +593,7 @@ export default {
         const slug = decodeURIComponent(wsMatch[1]).toLowerCase();
         const existing = await env.DB
           .prepare(
-            'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo, claude_project_url FROM workspaces WHERE slug = ?',
+            'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo, claude_project_url, claude_fire_url FROM workspaces WHERE slug = ?',
           )
           .bind(slug)
           .first<WorkspaceRow>();
@@ -582,6 +609,7 @@ export default {
           repoPath?: string | null;
           githubRepo?: string | null;
           claudeProjectUrl?: string | null;
+          claudeFireUrl?: string | null;
         };
 
         const nextName = patch.name !== undefined ? patch.name.trim() || existing.name : existing.name;
@@ -598,10 +626,14 @@ export default {
           patch.claudeProjectUrl !== undefined
             ? patch.claudeProjectUrl?.trim() || null
             : existing.claude_project_url;
+        const nextFireUrl =
+          patch.claudeFireUrl !== undefined
+            ? patch.claudeFireUrl?.trim() || null
+            : existing.claude_fire_url;
 
         await env.DB
           .prepare(
-            'UPDATE workspaces SET name = ?, subtitle = ?, logo_url = ?, title_font = ?, repo_path = ?, github_repo = ?, claude_project_url = ? WHERE slug = ?',
+            'UPDATE workspaces SET name = ?, subtitle = ?, logo_url = ?, title_font = ?, repo_path = ?, github_repo = ?, claude_project_url = ?, claude_fire_url = ? WHERE slug = ?',
           )
           .bind(
             nextName,
@@ -611,6 +643,7 @@ export default {
             nextRepoPath,
             nextGithubRepo,
             nextClaudeUrl,
+            nextFireUrl,
             slug,
           )
           .run();
@@ -626,6 +659,7 @@ export default {
               repoPath: nextRepoPath ?? undefined,
               githubRepo: nextGithubRepo ?? undefined,
               claudeProjectUrl: nextClaudeUrl ?? undefined,
+              claudeFireUrl: nextFireUrl ?? undefined,
             },
           },
           200,
@@ -687,7 +721,9 @@ export default {
         };
         const itemId = (body.itemId || '').trim();
         const agent: DispatchAgent =
-          body.agent === 'claude_cloud' || body.agent === 'claude_local'
+          body.agent === 'claude_cloud' ||
+          body.agent === 'claude_local' ||
+          body.agent === 'claude_project'
             ? body.agent
             : 'antigravity';
         if (!itemId) {
@@ -701,12 +737,17 @@ export default {
 
         const wsRow = await env.DB
           .prepare(
-            'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo FROM workspaces WHERE slug = ?',
+            'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo, claude_project_url, claude_fire_url FROM workspaces WHERE slug = ?',
           )
           .bind(item.workspaceSlug)
           .first<WorkspaceRow>();
 
-        const promptText = (body.prompt || item.title).trim();
+        // For claude_project the text is always built server-side from the stored task,
+        // never taken from the request body.
+        const promptText =
+          agent === 'claude_project'
+            ? buildClaudeCodePrompt(item, wsRow ? mapWorkspace(wsRow) : undefined)
+            : (body.prompt || item.title).trim();
         const now = new Date().toISOString();
         const dispatchId = `disp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -756,6 +797,57 @@ export default {
           }
         }
 
+        // Send to the client's own Claude project: fire the project's scheduled task API trigger
+        if (agent === 'claude_project') {
+          const fireUrl = wsRow?.claude_fire_url?.trim();
+          const tokenName = fireTokenSecretName(item.workspaceSlug);
+          const token = (env as unknown as Record<string, unknown>)[tokenName];
+          const active = await env.DB
+            .prepare(
+              "SELECT external_url FROM agent_dispatches WHERE item_id = ? AND agent = 'claude_project' AND status = 'dispatched' LIMIT 1",
+            )
+            .bind(item.id)
+            .first<{ external_url: string | null }>();
+
+          if (active) {
+            return jsonResponse(
+              {
+                error: 'Already sent to the Claude project',
+                existingUrl: active.external_url,
+              },
+              409,
+              origin,
+            );
+          }
+          if (!fireUrl || !isClaudeFireUrl(fireUrl)) {
+            status = 'failed';
+            errorMsg = 'No valid Claude Fire URL for this client. Add it in Manage Clients.';
+          } else if (typeof token !== 'string' || !token.trim()) {
+            status = 'failed';
+            errorMsg = `Missing Worker secret. Run \`npx wrangler secret put ${tokenName}\`.`;
+          } else {
+            const fireRes = await fetch(fireUrl, {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${token.trim()}`,
+                'anthropic-beta': CLAUDE_FIRE_BETA,
+                'anthropic-version': '2023-06-01',
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({ text: promptText }),
+            });
+            if (fireRes.ok) {
+              const fired = (await fireRes.json()) as { claude_code_session_url?: string };
+              status = 'dispatched';
+              externalUrl = fired.claude_code_session_url ?? null;
+            } else {
+              status = 'failed';
+              const errText = await fireRes.text();
+              errorMsg = `Claude API ${fireRes.status}: ${errText.slice(0, 180)}`;
+            }
+          }
+        }
+
         await env.DB
           .prepare(
             `INSERT INTO agent_dispatches
@@ -779,7 +871,7 @@ export default {
           .run();
 
         // Automatically move task to Building Now when dispatched
-        if (item.status !== 'building') {
+        if (item.status !== 'building' && status !== 'failed') {
           await patchItemInDb(env.DB, item.id, { status: 'building' });
         }
 
