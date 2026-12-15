@@ -39,13 +39,15 @@ function forClaude(item: QueueItem) {
     id: item.id,
     title: item.title,
     description: item.description,
+    taskNotes: item.notesText ?? null,
+    taskNoteImageCount: item.notesImages?.length ?? 0,
     originalClientNote: item.rawInput,
     status: item.status,
     category: item.category,
     hasScreenshot: Boolean(item.screenshotUrl),
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
-    notes: (item.notes ?? []).map((n) => ({
+    comments: (item.notes ?? []).map((n) => ({
       from: n.author === 'builder' ? `${n.authorName} (builder)` : `${n.authorName} (client)`,
       body: n.body,
       hasImage: Boolean(n.imageUrl),

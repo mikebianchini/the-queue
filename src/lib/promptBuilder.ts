@@ -27,14 +27,26 @@ export function buildClaudeCodePrompt(
     '',
     '## Summary',
     item.description || item.title,
-    '',
-    '## Original Client Note',
-    `> ${item.rawInput.replace(/\n/g, '\n> ')}`,
   );
 
-  if (item.notesText?.trim()) {
-    lines.push('', '## Task Notes', item.notesText.trim());
+  if (item.notesText?.trim() || (item.notesImages?.length ?? 0) > 0) {
+    lines.push('', '## Task Notes & Implementation Spec (Follow Closely)');
+    if (item.notesText?.trim()) {
+      lines.push(item.notesText.trim());
+    }
+    if ((item.notesImages?.length ?? 0) > 0) {
+      const count = item.notesImages!.length;
+      lines.push(
+        `\n_${count} reference ${count === 1 ? 'image' : 'images'} attached to Task Notes in The Queue._`,
+      );
+    }
   }
+
+  lines.push(
+    '',
+    '## Original Client Request',
+    `> ${item.rawInput.replace(/\n/g, '\n> ')}`,
+  );
 
   if (item.notes && item.notes.length > 0) {
     lines.push('', '## Comments');

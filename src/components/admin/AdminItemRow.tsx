@@ -182,17 +182,27 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
   };
 
   const handleCopyPrompt = async () => {
-    await copyText(buildClaudeCodePrompt(item, workspace), 'Copied');
+    const trimmedNotes = notesDraft.trim();
+    if (trimmedNotes !== (item.notesText ?? '').trim()) {
+      await handleSaveTaskNotes();
+    }
+    const itemWithLatestNotes = { ...item, notesText: trimmedNotes || null };
+    await copyText(buildClaudeCodePrompt(itemWithLatestNotes, workspace), 'Copied');
   };
 
   const handleSendToClaude = async () => {
     setIsDispatching(true);
     setDispatchResult(null);
     try {
+      const trimmedNotes = notesDraft.trim();
+      if (trimmedNotes !== (item.notesText ?? '').trim()) {
+        await handleSaveTaskNotes();
+      }
+      const itemWithLatestNotes = { ...item, notesText: trimmedNotes || null };
       const res = await dispatchToAgentApi({
         itemId: item.id,
         agent: 'claude_project',
-        prompt: buildClaudeCodePrompt(item, workspace),
+        prompt: buildClaudeCodePrompt(itemWithLatestNotes, workspace),
       });
       const failed = res.dispatch?.status === 'failed';
       if (failed) {
@@ -486,7 +496,7 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
                   className="text-[10px]"
                   style={{ color: 'var(--text-tertiary)' }}
                 >
-                  · Visible to client
+                  · Visible to client · Included in prompt
                 </span>
               </div>
 
