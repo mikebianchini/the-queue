@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AdminView } from './components/admin/AdminView';
 import { ClientView } from './components/client/ClientView';
+import { UpdateBanner } from './components/UpdateBanner';
 import { useTheme } from './lib/useTheme';
 
 function resolveRoute(): { mode: 'admin' | 'client'; workspaceSlug: string } {
@@ -29,15 +30,18 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  if (route.mode === 'admin') {
-    return <AdminView theme={theme} onToggleTheme={toggleTheme} />;
-  }
-
   return (
-    <ClientView
-      workspaceSlug={route.workspaceSlug}
-      theme={theme}
-      onToggleTheme={toggleTheme}
-    />
+    <>
+      {route.mode === 'admin' ? (
+        <AdminView theme={theme} onToggleTheme={toggleTheme} />
+      ) : (
+        <ClientView
+          workspaceSlug={route.workspaceSlug}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
+      )}
+      <UpdateBanner />
+    </>
   );
 };

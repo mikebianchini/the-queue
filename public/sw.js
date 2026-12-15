@@ -1,4 +1,4 @@
-const CACHE_NAME = 'the-queue-v1';
+const CACHE_NAME = 'the-queue-v2';
 const APP_SHELL = ['./', './index.html', './manifest.json', './icons/icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -19,7 +19,11 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-  if (request.method !== 'GET' || request.url.includes('/api/')) {
+  if (
+    request.method !== 'GET' ||
+    request.url.includes('/api/') ||
+    request.url.includes('/version.json')
+  ) {
     return;
   }
 
