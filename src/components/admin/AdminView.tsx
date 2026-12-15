@@ -518,10 +518,10 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
                       </h2>
                     </div>
                     <span
-                      className="text-[11px] font-medium tabular-nums opacity-75"
-                      style={{ color: 'var(--text-tertiary)' }}
+                      className="liquid-glass-card rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums"
+                      style={{ color: 'var(--text-secondary)' }}
                     >
-                      {section.items.length}
+                      {section.items.length} {section.items.length === 1 ? 'item' : 'items'}
                     </span>
                   </div>
 

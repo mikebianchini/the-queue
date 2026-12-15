@@ -1,6 +1,10 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+@view-transition {
+  navigation: auto;
+}
+
 :root {
   color-scheme: light;
   --bg-canvas: #e6ebf2;
@@ -190,8 +194,8 @@ body {
 .liquid-glass-hero {
   background-color: var(--glass-hero);
   background-image: var(--glass-hero-sheen);
-  backdrop-filter: blur(34px) saturate(210%);
-  -webkit-backdrop-filter: blur(34px) saturate(210%);
+  backdrop-filter: blur(44px) saturate(215%);
+  -webkit-backdrop-filter: blur(44px) saturate(215%);
   border: 1px solid var(--glass-border-outer);
   box-shadow: var(--glass-hero-shadow);
   transition:
@@ -428,6 +432,14 @@ body {
     top: 0;
     height: 100dvh;
     overflow: hidden;
+  }
+}
+
+/* Active row highlight in Duo / Split-View */
+@media (min-width: 768px) {
+  .duo-row-selected {
+    background-color: var(--glass-surface-hover) !important;
+    box-shadow: inset 3px 0 0 #10b981;
   }
 }
 

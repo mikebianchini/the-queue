@@ -69,13 +69,17 @@ export const ItemIconBadge: React.FC<{
   size?: 'sm' | 'md';
 }> = ({ item, size = 'sm' }) => {
   const { Icon, bg, color } = getItemIcon(item);
-  const box = size === 'md' ? 'h-8 w-8 rounded-[10px]' : 'h-7 w-7 rounded-[9px]';
-  const iconPx = size === 'md' ? 15 : 14;
+  const box = size === 'md' ? 'h-10 w-10 rounded-[13px]' : 'h-9 w-9 rounded-[12px]';
+  const iconPx = size === 'md' ? 18 : 16;
 
   return (
     <span
       className={`flex shrink-0 items-center justify-center ${box}`}
-      style={{ backgroundColor: bg, color }}
+      style={{
+        backgroundColor: bg,
+        color,
+        boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.35)',
+      }}
       aria-hidden="true"
     >
       <Icon size={iconPx} strokeWidth={2} />

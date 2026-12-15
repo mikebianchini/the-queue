@@ -7,6 +7,7 @@ interface QueueSectionProps {
   label: string;
   mode: 'building' | 'queued';
   items: QueueItem[];
+  selectedItemId?: string | null;
   onOpen: (item: QueueItem, focusReply?: boolean) => void;
   onDelete?: (item: QueueItem) => void;
   onReorder?: (orderedIds: string[]) => void;
@@ -17,6 +18,7 @@ export const QueueSection: React.FC<QueueSectionProps> = ({
   label,
   mode,
   items,
+  selectedItemId = null,
   onOpen,
   onDelete,
   onReorder,
@@ -160,10 +162,10 @@ export const QueueSection: React.FC<QueueSectionProps> = ({
         </div>
         {!isBuilding && localItems.length > 0 && (
           <span
-            className="text-[11px] font-medium tabular-nums opacity-75"
-            style={{ color: 'var(--text-tertiary)' }}
+            className="liquid-glass-card rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums"
+            style={{ color: 'var(--text-secondary)' }}
           >
-            {localItems.length}
+            {localItems.length} {localItems.length === 1 ? 'item' : 'items'}
           </span>
         )}
       </div>
@@ -231,6 +233,7 @@ export const QueueSection: React.FC<QueueSectionProps> = ({
                 <QueueCard
                   item={item}
                   mode={mode}
+                  isSelected={selectedItemId === item.id}
                   onOpen={onOpen}
                   onDelete={onDelete}
                   isDragging={isDragging}

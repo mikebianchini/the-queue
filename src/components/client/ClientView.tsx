@@ -236,6 +236,7 @@ export const ClientView: React.FC<ClientViewProps> = ({
                     label="Up Next"
                     mode="queued"
                     items={upNext}
+                    selectedItemId={duoActiveItem?.id ?? null}
                     onOpen={handleOpenItem}
                     onDelete={(item) => void handleDeleteItem(item.id)}
                     onReorder={handleReorder}

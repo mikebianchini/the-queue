@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "projectId": "c7eab5a7-fcd9-499e-a372-123c1c88bb76",
+  "projectTitle": "The Queue — Liquid Glass PWA",
+  "canvasUrl": "https://superdesign.dev/teams/2237e28b-0a05-423e-9511-c029d0aca00e/projects/c7eab5a7-fcd9-499e-a372-123c1c88bb76",
+  "brandAssets": {
+    "logo": {
+      "assetKey": "brand-the-queue-logo",
+      "url": "https://vgbujcuwptvheqijyjbe.supabase.co/storage/v1/object/public/hmac-uploads/projects/c7eab5a7-fcd9-499e-a372-123c1c88bb76/brand-assets/brand-the-queue-logo/icon-512.png"
+    },
+    "clientLogo": {
+      "assetKey": "brand-gf-elite-logo",
+      "url": "https://vgbujcuwptvheqijyjbe.supabase.co/storage/v1/object/public/hmac-uploads/projects/c7eab5a7-fcd9-499e-a372-123c1c88bb76/brand-assets/brand-gf-elite-logo/gfuchselite.png"
+    }
+  },
+  "targets": {
+    "client-mobile": {
+      "baselineDraftId": "00c68193-34d7-41c0-a861-075a416675cb",
+      "activeDraftId": "33663e3a-53ec-4d68-bdfe-62b74783fce4",
+      "branches": [
+        {
+          "draftId": "33663e3a-53ec-4d68-bdfe-62b74783fce4",
+          "title": "theQueue. — iOS 26 Deep Liquid Glass Redesign"
+        },
+        {
+          "draftId": "0c23a78c-01f6-4139-b120-2c93e0f785fe",
+          "title": "theQueue. — GF Elite (OLED Obsidian Studio)"
+        }
+      ],
+      "contextFiles": [
+        ".superdesign/design-system.md",
+        ".superdesign/init/theme.md:1:45",
+        "src/components/client/ClientHeader.tsx",
+        "src/components/client/QueueCard.tsx:1:145",
+        "src/components/client/InputBar.tsx",
+        "src/components/client/ClientView.tsx:205:325"
+      ]
+    },
+    "admin-console": {
+      "activeDraftId": "a196ffa0-9807-496e-8b6f-6f74f9106ea8",
+      "title": "Builder Admin Console (/admin)"
+    },
+    "iphone-duo": {
+      "activeDraftId": "138266dc-e8d0-4ee9-bfa4-3913db91a157",
+      "title": "iPhone Duo — Unfolded Split View"
+    }
+  }
+}

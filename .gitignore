@@ -3,6 +3,7 @@ dist
 .env
 .env.local
 .wrangler
+.superdesign/tmp/
 server/.local-db.json
 *.log
 .DS_Store
