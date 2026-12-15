@@ -23,6 +23,7 @@ export interface Workspace {
   titleFont?: string;
   repoPath?: string;
   githubRepo?: string;
+  claudeProjectUrl?: string;
 }
 
 export interface UpsertWorkspaceInput {
@@ -33,6 +34,7 @@ export interface UpsertWorkspaceInput {
   titleFont?: string | null;
   repoPath?: string | null;
   githubRepo?: string | null;
+  claudeProjectUrl?: string | null;
 }
 
 export type DispatchAgent = 'claude_cloud' | 'claude_local' | 'antigravity';

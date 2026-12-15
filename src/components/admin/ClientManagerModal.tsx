@@ -51,6 +51,7 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
   const [titleFont, setTitleFont] = useState('');
   const [repoPath, setRepoPath] = useState('');
   const [githubRepo, setGithubRepo] = useState('');
+  const [claudeProjectUrl, setClaudeProjectUrl] = useState('');
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmDeleteSlug, setConfirmDeleteSlug] = useState<string | null>(null);
@@ -69,6 +70,7 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
     setTitleFont('');
     setRepoPath('');
     setGithubRepo('');
+    setClaudeProjectUrl('');
     setLogoUrl(null);
   };
 
@@ -87,6 +89,7 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
     setTitleFont(ws.titleFont ?? '');
     setRepoPath(ws.repoPath ?? '');
     setGithubRepo(ws.githubRepo ?? '');
+    setClaudeProjectUrl(ws.claudeProjectUrl ?? '');
     setLogoUrl(ws.logoUrl ?? null);
   };
 
@@ -115,6 +118,7 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
         titleFont: titleFont || null,
         repoPath: repoPath.trim() || null,
         githubRepo: githubRepo.trim() || null,
+        claudeProjectUrl: claudeProjectUrl.trim() || null,
         logoUrl,
       };
       if (editingSlug) {
@@ -406,6 +410,28 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
                     }}
                   />
                 </div>
+              </div>
+
+              {/* Claude Project URL */}
+              <div className="space-y-1">
+                <label
+                  className="text-[12px] font-semibold"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  Claude Project URL
+                </label>
+                <input
+                  type="url"
+                  value={claudeProjectUrl}
+                  onChange={(e) => setClaudeProjectUrl(e.target.value)}
+                  placeholder="https://claude.ai/code/project/..."
+                  className="w-full rounded-[14px] px-3.5 py-2.5 text-[13px] outline-none"
+                  style={{
+                    backgroundColor: 'var(--glass-subtle)',
+                    color: 'var(--text-primary)',
+                    border: '1px solid var(--border-hairline)',
+                  }}
+                />
               </div>
 
               <div className="flex justify-end gap-2 pt-2">

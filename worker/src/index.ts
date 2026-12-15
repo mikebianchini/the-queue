@@ -31,6 +31,7 @@ interface WorkspaceRow {
   title_font: string | null;
   repo_path: string | null;
   github_repo: string | null;
+  claude_project_url: string | null;
 }
 
 interface ItemRow {
@@ -120,6 +121,7 @@ function mapWorkspace(row: WorkspaceRow): Workspace {
     titleFont: row.title_font ?? undefined,
     repoPath: row.repo_path ?? undefined,
     githubRepo: row.github_repo ?? undefined,
+    claudeProjectUrl: row.claude_project_url ?? undefined,
   };
 }
 
@@ -239,7 +241,7 @@ async function listQueueFromDb(
 
   const wsResult = await db
     .prepare(
-      'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo FROM workspaces ORDER BY created_at ASC',
+      'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo, claude_project_url FROM workspaces ORDER BY created_at ASC',
     )
     .all<WorkspaceRow>();
 
@@ -512,6 +514,7 @@ export default {
           titleFont?: string | null;
           repoPath?: string | null;
           githubRepo?: string | null;
+          claudeProjectUrl?: string | null;
         };
         const name = (body.name || '').trim();
         const slug = (body.slug || name)
@@ -525,15 +528,16 @@ export default {
 
         await env.DB
           .prepare(
-            `INSERT INTO workspaces (slug, name, subtitle, logo_url, title_font, repo_path, github_repo)
-             VALUES (?, ?, ?, ?, ?, ?, ?)
+            `INSERT INTO workspaces (slug, name, subtitle, logo_url, title_font, repo_path, github_repo, claude_project_url)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(slug) DO UPDATE SET
                name = excluded.name,
                subtitle = excluded.subtitle,
                logo_url = excluded.logo_url,
                title_font = excluded.title_font,
                repo_path = excluded.repo_path,
-               github_repo = excluded.github_repo`,
+               github_repo = excluded.github_repo,
+               claude_project_url = excluded.claude_project_url`,
           )
           .bind(
             slug,
@@ -543,12 +547,13 @@ export default {
             body.titleFont?.trim() || null,
             body.repoPath?.trim() || null,
             body.githubRepo?.trim() || null,
+            body.claudeProjectUrl?.trim() || null,
           )
           .run();
 
         const row = await env.DB
           .prepare(
-            'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo FROM workspaces WHERE slug = ?',
+            'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo, claude_project_url FROM workspaces WHERE slug = ?',
           )
           .bind(slug)
           .first<WorkspaceRow>();
@@ -561,7 +566,7 @@ export default {
         const slug = decodeURIComponent(wsMatch[1]).toLowerCase();
         const existing = await env.DB
           .prepare(
-            'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo FROM workspaces WHERE slug = ?',
+            'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo, claude_project_url FROM workspaces WHERE slug = ?',
           )
           .bind(slug)
           .first<WorkspaceRow>();
@@ -576,6 +581,7 @@ export default {
           titleFont?: string | null;
           repoPath?: string | null;
           githubRepo?: string | null;
+          claudeProjectUrl?: string | null;
         };
 
         const nextName = patch.name !== undefined ? patch.name.trim() || existing.name : existing.name;
@@ -588,12 +594,25 @@ export default {
           patch.repoPath !== undefined ? patch.repoPath?.trim() || null : existing.repo_path;
         const nextGithubRepo =
           patch.githubRepo !== undefined ? patch.githubRepo?.trim() || null : existing.github_repo;
+        const nextClaudeUrl =
+          patch.claudeProjectUrl !== undefined
+            ? patch.claudeProjectUrl?.trim() || null
+            : existing.claude_project_url;
 
         await env.DB
           .prepare(
-            'UPDATE workspaces SET name = ?, subtitle = ?, logo_url = ?, title_font = ?, repo_path = ?, github_repo = ? WHERE slug = ?',
+            'UPDATE workspaces SET name = ?, subtitle = ?, logo_url = ?, title_font = ?, repo_path = ?, github_repo = ?, claude_project_url = ? WHERE slug = ?',
           )
-          .bind(nextName, nextSubtitle, nextLogo, nextFont, nextRepoPath, nextGithubRepo, slug)
+          .bind(
+            nextName,
+            nextSubtitle,
+            nextLogo,
+            nextFont,
+            nextRepoPath,
+            nextGithubRepo,
+            nextClaudeUrl,
+            slug,
+          )
           .run();
 
         return jsonResponse(
@@ -606,6 +625,7 @@ export default {
               titleFont: nextFont ?? undefined,
               repoPath: nextRepoPath ?? undefined,
               githubRepo: nextGithubRepo ?? undefined,
+              claudeProjectUrl: nextClaudeUrl ?? undefined,
             },
           },
           200,

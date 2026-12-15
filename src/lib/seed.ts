@@ -8,6 +8,7 @@ export const SEED_WORKSPACES: Workspace[] = [
     logoUrl: './logos/gfuchselite.svg',
     titleFont: 'Allo',
     githubRepo: 'mikebianchini/Gfuchselite',
+    claudeProjectUrl: 'https://claude.ai/code/project/chan_01H1FYEC6PEkWeXnaYAEQu3w',
   },
   {
     slug: 'summitdental',

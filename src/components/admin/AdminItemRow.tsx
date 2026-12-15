@@ -124,6 +124,32 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
     await copyText(buildClaudeCodePrompt(item, workspace), 'Copied');
   };
 
+  const handleOpenClaudeProject = async () => {
+    setShowPushMenu(false);
+    const projectUrl = workspace?.claudeProjectUrl?.trim();
+    if (!projectUrl) {
+      setDispatchResult({
+        message: 'Add a Claude Project URL for this client in Manage Clients first.',
+        isError: true,
+      });
+      return;
+    }
+
+    const fullPrompt = buildClaudeCodePrompt(item, workspace);
+    await copyText(fullPrompt, 'Prompt Copied');
+
+    if (item.status !== 'building') {
+      void onUpdate(item.id, { status: 'building' });
+    }
+
+    setDispatchResult({
+      message: 'Prompt copied — paste into your Claude Project thread',
+      url: projectUrl,
+    });
+
+    window.open(projectUrl, '_blank', 'noopener,noreferrer');
+  };
+
   const handlePushToAgent = async (agent: DispatchAgent) => {
     setShowPushMenu(false);
     setIsDispatching(true);
@@ -337,6 +363,21 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
                   >
                     {workspace?.githubRepo || workspace?.repoPath || workspace?.name || 'Target Project'}
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenClaudeProject()}
+                    className="liquid-glass-row flex w-full cursor-pointer items-start gap-2.5 rounded-[12px] px-3 py-2 text-left"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    <ExternalLink size={14} className="mt-0.5 shrink-0 text-violet-500" />
+                    <div>
+                      <div className="text-[12px] font-semibold">Open in Claude Project</div>
+                      <div className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>
+                        Copies prompt & jumps straight to project thread
+                      </div>
+                    </div>
+                  </button>
 
                   <button
                     type="button"
