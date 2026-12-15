@@ -3,8 +3,6 @@ import {
   ArrowUp,
   Camera,
   Check,
-  ChevronDown,
-  Cloud,
   Copy,
   Download,
   ExternalLink,
@@ -12,14 +10,12 @@ import {
   Loader2,
   MessageCircle,
   Send,
-  Sparkles,
-  Terminal,
   Trash2,
   X,
 } from 'lucide-react';
 import { dispatchToAgentApi } from '../../lib/api';
 import { downloadImage } from '../../lib/downloadImage';
-import { buildAgentLaunchCommand, buildClaudeCodePrompt } from '../../lib/promptBuilder';
+import { buildClaudeCodePrompt } from '../../lib/promptBuilder';
 import { ItemIconBadge } from '../../lib/itemIcon';
 import {
   NoteReactionBadges,
@@ -27,7 +23,6 @@ import {
   QuickReactionBar,
 } from '../NoteReactions';
 import type {
-  DispatchAgent,
   ItemStatus,
   QueueItem,
   UpdateItemPatch,
@@ -76,7 +71,6 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
   onToggleScreenshotReaction,
 }) => {
   const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
-  const [showPushMenu, setShowPushMenu] = useState(false);
   const [isDispatching, setIsDispatching] = useState(false);
   const [dispatchResult, setDispatchResult] = useState<{
     message: string;
@@ -148,101 +142,33 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
     await copyText(buildClaudeCodePrompt(item, workspace), 'Copied');
   };
 
-  const handleOpenClaudeProject = async () => {
-    setShowPushMenu(false);
-    const projectUrl = workspace?.claudeProjectUrl?.trim();
-    if (!projectUrl) {
-      setDispatchResult({
-        message: 'Add a Claude Project URL for this client in Manage Clients first.',
-        isError: true,
-      });
-      return;
-    }
-
-    const fullPrompt = buildClaudeCodePrompt(item, workspace);
-    await copyText(fullPrompt, 'Prompt Copied');
-
-    if (item.status !== 'building') {
-      void onUpdate(item.id, { status: 'building' });
-    }
-
-    // Append ?q=... so Claude pre-fills the prompt box when supported (clipboard remains a fallback)
-    const separator = projectUrl.includes('?') ? '&' : '?';
-    const prefillPrompt = fullPrompt.slice(0, 1800);
-    const launchUrl = `${projectUrl}${separator}q=${encodeURIComponent(prefillPrompt)}`;
-
-    setDispatchResult({
-      message: 'Opening Claude Project (prompt also copied to clipboard)',
-      url: launchUrl,
-    });
-
-    window.open(launchUrl, '_blank', 'noopener,noreferrer');
-  };
-
-  const handlePushToAgent = async (agent: DispatchAgent) => {
-    setShowPushMenu(false);
+  const handleSendToClaude = async () => {
     setIsDispatching(true);
     setDispatchResult(null);
-
-    const fullPrompt = buildClaudeCodePrompt(item, workspace);
-
     try {
       const res = await dispatchToAgentApi({
         itemId: item.id,
-        agent,
-        prompt: fullPrompt,
+        agent: 'claude_project',
+        prompt: buildClaudeCodePrompt(item, workspace),
       });
-
       const failed = res.dispatch?.status === 'failed';
-      if (item.status !== 'building' && !failed) {
+      if (failed) {
+        setDispatchResult({
+          message: res.dispatch?.error || 'Could not reach the Claude project',
+          isError: true,
+        });
+        return;
+      }
+      if (item.status !== 'building') {
         await onUpdate(item.id, { status: 'building' });
       }
-
-      if (agent === 'claude_project') {
-        if (res.dispatch?.externalUrl) {
-          setDispatchResult({
-            message: `Sent to ${workspace?.name ?? 'client'} Claude project`,
-            url: res.dispatch.externalUrl,
-          });
-        } else if (failed) {
-          setDispatchResult({
-            message: res.dispatch?.error || 'Could not reach the Claude project',
-            isError: true,
-          });
-        } else {
-          setDispatchResult({ message: 'Sent to Claude project' });
-        }
-      } else if (agent === 'claude_cloud') {
-        if (res.dispatch?.externalUrl) {
-          setDispatchResult({
-            message: 'Sent to Claude Cloud',
-            url: res.dispatch.externalUrl,
-          });
-        } else if (res.needsGithubToken) {
-          await copyText(fullPrompt, 'Prompt Copied');
-          setDispatchResult({
-            message: 'Set GITHUB_TOKEN secret on Worker for 1-click Cloud Issues',
-            isError: true,
-          });
-        } else if (res.dispatch?.error) {
-          setDispatchResult({ message: res.dispatch.error, isError: true });
-        }
-      } else {
-        const cliAgent = agent === 'claude_local' ? 'claude' : 'antigravity';
-        await copyText(
-          buildAgentLaunchCommand(cliAgent, item, workspace),
-          agent === 'antigravity' ? 'Queued for AGY' : 'Queued for Claude',
-        );
-        setDispatchResult({
-          message:
-            agent === 'antigravity'
-              ? 'Queued for Antigravity Bridge (auto-opens when Mac is awake)'
-              : 'Queued for Claude CLI Bridge + command copied',
-        });
-      }
+      setDispatchResult({
+        message: `Sent to ${workspace?.name ?? 'client'} Claude project`,
+        url: res.dispatch?.externalUrl ?? null,
+      });
     } catch (err) {
       setDispatchResult({
-        message: err instanceof Error ? err.message : 'Dispatch failed',
+        message: err instanceof Error ? err.message : 'Send failed',
         isError: true,
       });
     } finally {
@@ -251,11 +177,7 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
   };
 
   return (
-    <article
-      // Each glass card is its own stacking context (backdrop-filter), so lift the
-      // whole card while its Push menu is open or the next card paints over the menu.
-      className={`liquid-glass-card relative rounded-[22px] p-5 ${showPushMenu ? 'z-40' : 'z-0'}`}
-    >
+    <article className="liquid-glass-card rounded-[22px] p-5">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         {/* Left: Metadata + Title + Description */}
         <div className="min-w-0 flex-1 space-y-1.5">
@@ -359,7 +281,7 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Copy Prompt + Push to Agent Menu */}
+            {/* Copy Prompt + Send to Claude */}
             <div className="relative flex items-center gap-1.5">
               <button
                 type="button"
@@ -386,108 +308,18 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
               <button
                 type="button"
                 disabled={isDispatching}
-                onClick={() => setShowPushMenu((v) => !v)}
-                className="liquid-glass-card inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-[12px] font-semibold active:scale-95 disabled:opacity-50"
+                onClick={() => void handleSendToClaude()}
+                className="liquid-glass-card inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold active:scale-95 disabled:opacity-50"
                 style={{ color: 'var(--text-primary)' }}
-                title="Push task to Claude Cloud, Antigravity, or Claude CLI"
+                title="Start a thread in this client's Claude project"
               >
                 {isDispatching ? (
                   <Loader2 size={12} className="animate-spin" />
                 ) : (
                   <Send size={12} strokeWidth={2.1} />
                 )}
-                <span>Push</span>
-                <ChevronDown size={12} strokeWidth={2.2} />
+                <span>Send to Claude</span>
               </button>
-
-              {showPushMenu && (
-                <div
-                  className="liquid-glass-pill absolute right-0 top-10 z-30 w-68 rounded-[18px] p-1.5"
-                  onMouseLeave={() => setShowPushMenu(false)}
-                >
-                  <div
-                    className="truncate px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.06em]"
-                    style={{ color: 'var(--text-tertiary)' }}
-                  >
-                    {workspace?.githubRepo || workspace?.repoPath || workspace?.name || 'Target Project'}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => void handlePushToAgent('claude_project')}
-                    className="liquid-glass-row flex w-full cursor-pointer items-start gap-2.5 rounded-[12px] px-3 py-2 text-left"
-                    style={{ color: 'var(--text-primary)' }}
-                  >
-                    <Sparkles size={14} className="mt-0.5 shrink-0 text-orange-500" />
-                    <div>
-                      <div className="text-[12px] font-semibold">Send to Claude Project</div>
-                      <div className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>
-                        Starts a thread in this client&apos;s project · no copy/paste
-                      </div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => void handleOpenClaudeProject()}
-                    className="liquid-glass-row flex w-full cursor-pointer items-start gap-2.5 rounded-[12px] px-3 py-2 text-left"
-                    style={{ color: 'var(--text-primary)' }}
-                  >
-                    <ExternalLink size={14} className="mt-0.5 shrink-0 text-violet-500" />
-                    <div>
-                      <div className="text-[12px] font-semibold">Open in Claude Project</div>
-                      <div className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>
-                        Copies prompt & jumps straight to project thread
-                      </div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => void handlePushToAgent('claude_cloud')}
-                    className="liquid-glass-row flex w-full cursor-pointer items-start gap-2.5 rounded-[12px] px-3 py-2 text-left"
-                    style={{ color: 'var(--text-primary)' }}
-                  >
-                    <Cloud size={14} className="mt-0.5 shrink-0 text-sky-500" />
-                    <div>
-                      <div className="text-[12px] font-semibold">Claude Cloud (24/7)</div>
-                      <div className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>
-                        Creates @claude GitHub Issue · works lid closed
-                      </div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => void handlePushToAgent('antigravity')}
-                    className="liquid-glass-row flex w-full cursor-pointer items-start gap-2.5 rounded-[12px] px-3 py-2 text-left"
-                    style={{ color: 'var(--text-primary)' }}
-                  >
-                    <Terminal size={14} className="mt-0.5 shrink-0 text-emerald-500" />
-                    <div>
-                      <div className="text-[12px] font-semibold">Antigravity Chat (Mac)</div>
-                      <div className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>
-                        Queues in D1 · auto-opens chat when Mac wakes
-                      </div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => void handlePushToAgent('claude_local')}
-                    className="liquid-glass-row flex w-full cursor-pointer items-start gap-2.5 rounded-[12px] px-3 py-2 text-left"
-                    style={{ color: 'var(--text-primary)' }}
-                  >
-                    <Terminal size={14} className="mt-0.5 shrink-0 text-amber-500" />
-                    <div>
-                      <div className="text-[12px] font-semibold">Claude Code CLI (Mac)</div>
-                      <div className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>
-                        Queues for bridge + copies terminal command
-                      </div>
-                    </div>
-                  </button>
-                </div>
-              )}
             </div>
 
             {/* 2-Step Delete Button */}

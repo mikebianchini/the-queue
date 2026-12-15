@@ -7,3 +7,4 @@ dist
 server/.local-db.json
 *.log
 .DS_Store
+.dev.vars

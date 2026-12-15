@@ -28,6 +28,9 @@ Available to both **Claude Code** and **Antigravity**:
 - `update_item_status({ id, status })` — Move tasks between `later` (Up Next), `building` (Building Now), and `done` (Shipped)
 - `add_builder_note({ itemId, body, authorName? })` — Post a builder reply directly into the client's mobile task thread
 
+### Per-client MCP link (`/mcp/c/<slug>/<key>`)
+Added as a custom connector inside each client's own Claude project. Locked to that client's tasks: `list_tasks`, `get_task`, `reply_to_client`, `set_task_status`. The key lives in the Worker secret `QUEUE_MCP_KEY_<SLUG>` (min 32 chars); a wrong key, unknown client or unset secret all return 404.
+
 ## Conventions
 - Keep client mobile UI strictly minimalist: single-line cards, no category pills or clutter on the client list.
 - Always run `npm run typecheck && npm run build` before `npm run deploy`.
