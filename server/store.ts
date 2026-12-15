@@ -91,6 +91,8 @@ export function createWorkspace(input: {
   subtitle?: string;
   logoUrl?: string | null;
   titleFont?: string | null;
+  repoPath?: string | null;
+  githubRepo?: string | null;
 }): StoreData['workspaces'][number] {
   const data = loadStore();
   const slug = input.slug.trim().toLowerCase().replace(/[^a-z0-9-_]/g, '');
@@ -101,6 +103,8 @@ export function createWorkspace(input: {
     subtitle: input.subtitle?.trim() || undefined,
     logoUrl: input.logoUrl ?? null,
     titleFont: input.titleFont?.trim() || undefined,
+    repoPath: input.repoPath?.trim() || undefined,
+    githubRepo: input.githubRepo?.trim() || undefined,
   };
   if (existingIdx >= 0) {
     data.workspaces[existingIdx] = ws;
@@ -118,6 +122,8 @@ export function updateWorkspace(
     subtitle?: string;
     logoUrl?: string | null;
     titleFont?: string | null;
+    repoPath?: string | null;
+    githubRepo?: string | null;
   },
 ): StoreData['workspaces'][number] | null {
   const data = loadStore();
@@ -132,6 +138,10 @@ export function updateWorkspace(
     logoUrl: patch.logoUrl !== undefined ? patch.logoUrl : existing.logoUrl,
     titleFont:
       patch.titleFont !== undefined ? patch.titleFont?.trim() || undefined : existing.titleFont,
+    repoPath:
+      patch.repoPath !== undefined ? patch.repoPath?.trim() || undefined : existing.repoPath,
+    githubRepo:
+      patch.githubRepo !== undefined ? patch.githubRepo?.trim() || undefined : existing.githubRepo,
   };
   data.workspaces[idx] = updated;
   persistStore(data);

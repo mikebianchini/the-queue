@@ -49,6 +49,8 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
   const [slugTouched, setSlugTouched] = useState(false);
   const [subtitle, setSubtitle] = useState('');
   const [titleFont, setTitleFont] = useState('');
+  const [repoPath, setRepoPath] = useState('');
+  const [githubRepo, setGithubRepo] = useState('');
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmDeleteSlug, setConfirmDeleteSlug] = useState<string | null>(null);
@@ -65,6 +67,8 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
     setSlugTouched(false);
     setSubtitle('');
     setTitleFont('');
+    setRepoPath('');
+    setGithubRepo('');
     setLogoUrl(null);
   };
 
@@ -81,6 +85,8 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
     setSlugTouched(true);
     setSubtitle(ws.subtitle ?? '');
     setTitleFont(ws.titleFont ?? '');
+    setRepoPath(ws.repoPath ?? '');
+    setGithubRepo(ws.githubRepo ?? '');
     setLogoUrl(ws.logoUrl ?? null);
   };
 
@@ -107,6 +113,8 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
         name: name.trim(),
         subtitle: subtitle.trim(),
         titleFont: titleFont || null,
+        repoPath: repoPath.trim() || null,
+        githubRepo: githubRepo.trim() || null,
         logoUrl,
       };
       if (editingSlug) {
@@ -355,6 +363,51 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
                 </select>
               </div>
 
+              {/* Project Binding for Claude Code & Antigravity */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <label
+                    className="text-[12px] font-semibold"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    Local Project Folder
+                  </label>
+                  <input
+                    type="text"
+                    value={repoPath}
+                    onChange={(e) => setRepoPath(e.target.value)}
+                    placeholder="e.g., ~/Projects/Gfuchselite"
+                    className="w-full rounded-[14px] px-3.5 py-2.5 text-[13px] outline-none"
+                    style={{
+                      backgroundColor: 'var(--glass-subtle)',
+                      color: 'var(--text-primary)',
+                      border: '1px solid var(--border-hairline)',
+                    }}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    className="text-[12px] font-semibold"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    GitHub Repo
+                  </label>
+                  <input
+                    type="text"
+                    value={githubRepo}
+                    onChange={(e) => setGithubRepo(e.target.value)}
+                    placeholder="e.g., mikebianchini/Gfuchselite"
+                    className="w-full rounded-[14px] px-3.5 py-2.5 text-[13px] outline-none"
+                    style={{
+                      backgroundColor: 'var(--glass-subtle)',
+                      color: 'var(--text-primary)',
+                      border: '1px solid var(--border-hairline)',
+                    }}
+                  />
+                </div>
+              </div>
+
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -416,7 +469,8 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
                           style={{ color: 'var(--text-tertiary)' }}
                         >
                           /?w={ws.slug}
-                          {ws.titleFont ? ` · ${ws.titleFont}` : ''}
+                          {ws.githubRepo ? ` · ${ws.githubRepo}` : ''}
+                          {ws.repoPath ? ` · ${ws.repoPath}` : ''}
                         </div>
                       </div>
                     </div>

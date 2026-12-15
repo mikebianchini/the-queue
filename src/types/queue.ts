@@ -21,6 +21,8 @@ export interface Workspace {
   subtitle?: string;
   logoUrl?: string | null;
   titleFont?: string;
+  repoPath?: string;
+  githubRepo?: string;
 }
 
 export interface UpsertWorkspaceInput {
@@ -29,6 +31,8 @@ export interface UpsertWorkspaceInput {
   subtitle?: string;
   logoUrl?: string | null;
   titleFont?: string | null;
+  repoPath?: string | null;
+  githubRepo?: string | null;
 }
 
 export interface QueueItem {

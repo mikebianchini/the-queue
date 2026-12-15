@@ -3,14 +3,17 @@ import {
   ArrowUp,
   Camera,
   Check,
+  ChevronDown,
   Copy,
   Image as ImageIcon,
   Loader2,
   MessageCircle,
+  Send,
+  Terminal,
   Trash2,
   X,
 } from 'lucide-react';
-import { buildClaudeCodePrompt } from '../../lib/promptBuilder';
+import { buildAgentLaunchCommand, buildClaudeCodePrompt } from '../../lib/promptBuilder';
 import { ItemIconBadge } from '../../lib/itemIcon';
 import type {
   ItemStatus,
@@ -52,7 +55,8 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
   onDelete,
   onAddBuilderNote,
 }) => {
-  const [copied, setCopied] = useState(false);
+  const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
+  const [showPushMenu, setShowPushMenu] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -91,20 +95,32 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
     }
   };
 
-  const handleCopyPrompt = async () => {
-    const prompt = buildClaudeCodePrompt(item, workspace);
+  const copyText = async (text: string, label: string) => {
     try {
-      await navigator.clipboard.writeText(prompt);
+      await navigator.clipboard.writeText(text);
     } catch {
       const textarea = document.createElement('textarea');
-      textarea.value = prompt;
+      textarea.value = text;
       document.body.appendChild(textarea);
       textarea.select();
       document.execCommand('copy');
       document.body.removeChild(textarea);
     }
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1800);
+    setCopiedLabel(label);
+    window.setTimeout(() => setCopiedLabel(null), 2000);
+  };
+
+  const handleCopyPrompt = async () => {
+    await copyText(buildClaudeCodePrompt(item, workspace), 'Copied');
+  };
+
+  const handlePushToAgent = async (agent: 'claude' | 'antigravity') => {
+    setShowPushMenu(false);
+    const cmd = buildAgentLaunchCommand(agent, item, workspace);
+    await copyText(cmd, agent === 'claude' ? 'Claude Ready' : 'AGY Ready');
+    if (item.status !== 'building') {
+      await onUpdate(item.id, { status: 'building' });
+    }
   };
 
   return (
@@ -212,28 +228,76 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Copy Prompt Button */}
-            <button
-              type="button"
-              onClick={() => void handleCopyPrompt()}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition-transform active:scale-95"
-              style={{
-                backgroundColor: 'var(--accent-ink)',
-                color: 'var(--accent-ink-fg)',
-              }}
-            >
-              {copied ? (
-                <>
-                  <Check size={13} strokeWidth={2.5} />
-                  Copied
-                </>
-              ) : (
-                <>
-                  <Copy size={13} strokeWidth={2.1} />
-                  Copy Prompt
-                </>
+            {/* Copy Prompt + Push to Agent Menu */}
+            <div className="relative flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void handleCopyPrompt()}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition-transform active:scale-95"
+                style={{
+                  backgroundColor: 'var(--accent-ink)',
+                  color: 'var(--accent-ink-fg)',
+                }}
+              >
+                {copiedLabel ? (
+                  <>
+                    <Check size={13} strokeWidth={2.5} />
+                    {copiedLabel}
+                  </>
+                ) : (
+                  <>
+                    <Copy size={13} strokeWidth={2.1} />
+                    Copy Prompt
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowPushMenu((v) => !v)}
+                className="liquid-glass-card inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-[12px] font-semibold active:scale-95"
+                style={{ color: 'var(--text-primary)' }}
+                title="Push task to Claude Code or Antigravity"
+              >
+                <Send size={12} strokeWidth={2.1} />
+                <span>Push</span>
+                <ChevronDown size={12} strokeWidth={2.2} />
+              </button>
+
+              {showPushMenu && (
+                <div
+                  className="liquid-glass-pill absolute right-0 top-10 z-30 w-60 rounded-[18px] p-1.5"
+                  onMouseLeave={() => setShowPushMenu(false)}
+                >
+                  <div
+                    className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.06em]"
+                    style={{ color: 'var(--text-tertiary)' }}
+                  >
+                    {workspace?.repoPath || workspace?.githubRepo || workspace?.name || 'Target Project'}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => void handlePushToAgent('claude')}
+                    className="liquid-glass-row flex w-full cursor-pointer items-center gap-2 rounded-[12px] px-3 py-2 text-left text-[12px] font-semibold"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    <Terminal size={13} style={{ color: '#F59E0B' }} />
+                    <span>Push to Claude Code</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handlePushToAgent('antigravity')}
+                    className="liquid-glass-row flex w-full cursor-pointer items-center gap-2 rounded-[12px] px-3 py-2 text-left text-[12px] font-semibold"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    <Terminal size={13} style={{ color: '#10B981' }} />
+                    <span>Push to Antigravity</span>
+                  </button>
+                </div>
               )}
-            </button>
+            </div>
 
             {/* 2-Step Delete Button */}
             {confirmDelete ? (

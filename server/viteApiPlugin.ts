@@ -50,6 +50,8 @@ export function queueApiPlugin(): Plugin {
               subtitle?: string;
               logoUrl?: string | null;
               titleFont?: string | null;
+              repoPath?: string | null;
+              githubRepo?: string | null;
             }>(req);
             const name = (body.name || '').trim();
             const rawSlug = (body.slug || name)
@@ -66,6 +68,8 @@ export function queueApiPlugin(): Plugin {
               subtitle: body.subtitle,
               logoUrl: body.logoUrl,
               titleFont: body.titleFont,
+              repoPath: body.repoPath,
+              githubRepo: body.githubRepo,
             });
             return sendJson(res, 201, { workspace });
           }

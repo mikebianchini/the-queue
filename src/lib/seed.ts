@@ -7,6 +7,7 @@ export const SEED_WORKSPACES: Workspace[] = [
     subtitle: 'Baseball & Softball Training App',
     logoUrl: './logos/gfuchselite.svg',
     titleFont: 'Allo',
+    githubRepo: 'mikebianchini/Gfuchselite',
   },
   {
     slug: 'summitdental',

@@ -25,6 +25,8 @@ interface WorkspaceRow {
   subtitle: string | null;
   logo_url: string | null;
   title_font: string | null;
+  repo_path: string | null;
+  github_repo: string | null;
 }
 
 interface ItemRow {
@@ -80,6 +82,8 @@ function mapWorkspace(row: WorkspaceRow): Workspace {
     subtitle: row.subtitle ?? undefined,
     logoUrl: row.logo_url ?? undefined,
     titleFont: row.title_font ?? undefined,
+    repoPath: row.repo_path ?? undefined,
+    githubRepo: row.github_repo ?? undefined,
   };
 }
 
@@ -198,7 +202,9 @@ async function listQueueFromDb(
   }
 
   const wsResult = await db
-    .prepare('SELECT slug, name, subtitle, logo_url, title_font FROM workspaces ORDER BY created_at ASC')
+    .prepare(
+      'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo FROM workspaces ORDER BY created_at ASC',
+    )
     .all<WorkspaceRow>();
 
   const conditions: string[] = [];
@@ -468,6 +474,8 @@ export default {
           subtitle?: string;
           logoUrl?: string | null;
           titleFont?: string | null;
+          repoPath?: string | null;
+          githubRepo?: string | null;
         };
         const name = (body.name || '').trim();
         const slug = (body.slug || name)
@@ -481,13 +489,15 @@ export default {
 
         await env.DB
           .prepare(
-            `INSERT INTO workspaces (slug, name, subtitle, logo_url, title_font)
-             VALUES (?, ?, ?, ?, ?)
+            `INSERT INTO workspaces (slug, name, subtitle, logo_url, title_font, repo_path, github_repo)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(slug) DO UPDATE SET
                name = excluded.name,
                subtitle = excluded.subtitle,
                logo_url = excluded.logo_url,
-               title_font = excluded.title_font`,
+               title_font = excluded.title_font,
+               repo_path = excluded.repo_path,
+               github_repo = excluded.github_repo`,
           )
           .bind(
             slug,
@@ -495,11 +505,15 @@ export default {
             body.subtitle?.trim() || null,
             body.logoUrl ?? null,
             body.titleFont?.trim() || null,
+            body.repoPath?.trim() || null,
+            body.githubRepo?.trim() || null,
           )
           .run();
 
         const row = await env.DB
-          .prepare('SELECT slug, name, subtitle, logo_url, title_font FROM workspaces WHERE slug = ?')
+          .prepare(
+            'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo FROM workspaces WHERE slug = ?',
+          )
           .bind(slug)
           .first<WorkspaceRow>();
         return jsonResponse({ workspace: row ? mapWorkspace(row) : { slug, name } }, 201, origin);
@@ -510,7 +524,9 @@ export default {
       if (wsMatch && request.method === 'PATCH') {
         const slug = decodeURIComponent(wsMatch[1]).toLowerCase();
         const existing = await env.DB
-          .prepare('SELECT slug, name, subtitle, logo_url, title_font FROM workspaces WHERE slug = ?')
+          .prepare(
+            'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo FROM workspaces WHERE slug = ?',
+          )
           .bind(slug)
           .first<WorkspaceRow>();
         if (!existing) {
@@ -522,6 +538,8 @@ export default {
           subtitle?: string;
           logoUrl?: string | null;
           titleFont?: string | null;
+          repoPath?: string | null;
+          githubRepo?: string | null;
         };
 
         const nextName = patch.name !== undefined ? patch.name.trim() || existing.name : existing.name;
@@ -530,12 +548,16 @@ export default {
         const nextLogo = patch.logoUrl !== undefined ? patch.logoUrl : existing.logo_url;
         const nextFont =
           patch.titleFont !== undefined ? patch.titleFont?.trim() || null : existing.title_font;
+        const nextRepoPath =
+          patch.repoPath !== undefined ? patch.repoPath?.trim() || null : existing.repo_path;
+        const nextGithubRepo =
+          patch.githubRepo !== undefined ? patch.githubRepo?.trim() || null : existing.github_repo;
 
         await env.DB
           .prepare(
-            'UPDATE workspaces SET name = ?, subtitle = ?, logo_url = ?, title_font = ? WHERE slug = ?',
+            'UPDATE workspaces SET name = ?, subtitle = ?, logo_url = ?, title_font = ?, repo_path = ?, github_repo = ? WHERE slug = ?',
           )
-          .bind(nextName, nextSubtitle, nextLogo, nextFont, slug)
+          .bind(nextName, nextSubtitle, nextLogo, nextFont, nextRepoPath, nextGithubRepo, slug)
           .run();
 
         return jsonResponse(
@@ -546,6 +568,8 @@ export default {
               subtitle: nextSubtitle ?? undefined,
               logoUrl: nextLogo ?? undefined,
               titleFont: nextFont ?? undefined,
+              repoPath: nextRepoPath ?? undefined,
+              githubRepo: nextGithubRepo ?? undefined,
             },
           },
           200,

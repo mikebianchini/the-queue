@@ -14,13 +14,23 @@ export function buildClaudeCodePrompt(
     `- **Client Workspace**: ${clientLabel}`,
     `- **Category**: ${item.category}`,
     `- **Queue Item ID**: \`${item.id}\``,
+  ];
+
+  if (workspace?.githubRepo) {
+    lines.push(`- **GitHub Repo**: \`${workspace.githubRepo}\``);
+  }
+  if (workspace?.repoPath) {
+    lines.push(`- **Local Project Path**: \`${workspace.repoPath}\``);
+  }
+
+  lines.push(
     '',
     '## Summary',
     item.description || item.title,
     '',
     '## Original Client Note',
     `> ${item.rawInput.replace(/\n/g, '\n> ')}`,
-  ];
+  );
 
   if (item.notes && item.notes.length > 0) {
     lines.push('', '## Conversation Notes');
@@ -44,4 +54,25 @@ export function buildClaudeCodePrompt(
   );
 
   return lines.join('\n');
+}
+
+function shellEscapeDoubleQuotes(text: string): string {
+  return text.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\$/g, '\\$').replace(/`/g, '\\`');
+}
+
+export function buildAgentLaunchCommand(
+  agent: 'claude' | 'antigravity',
+  item: QueueItem,
+  workspace?: Workspace,
+): string {
+  const prompt = buildClaudeCodePrompt(item, workspace);
+  const compactPrompt = prompt.replace(/\n+/g, ' ').replace(/\s+/g, ' ').trim();
+  const escaped = shellEscapeDoubleQuotes(compactPrompt);
+  const folder = workspace?.repoPath?.trim();
+  const cdPrefix = folder ? `cd ${folder} && ` : '';
+
+  if (agent === 'claude') {
+    return `${cdPrefix}claude "${escaped}"`;
+  }
+  return `${cdPrefix}agy "${escaped}"`;
 }
