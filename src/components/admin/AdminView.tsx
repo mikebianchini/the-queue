@@ -24,6 +24,8 @@ import {
   updateWorkspaceApi,
 } from '../../lib/api';
 import type { ThemeMode } from '../../lib/useTheme';
+import { usePullToRefresh } from '../../lib/usePullToRefresh';
+import { PullToRefreshIndicator } from '../PullToRefreshIndicator';
 import type {
   QueueItem,
   UpdateItemPatch,
@@ -54,8 +56,9 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
   const [isQuickAdding, setIsQuickAdding] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
-  const loadAll = useCallback(async () => {
-    setIsLoading(true);
+  const loadAll = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
+    // A silent reload keeps the current list on screen (used by pull-to-refresh).
+    if (!silent) setIsLoading(true);
     try {
       const data = await fetchQueue();
       setWorkspaces(data.workspaces);
@@ -68,6 +71,11 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  const pull = usePullToRefresh({
+    onRefresh: () => loadAll({ silent: true }),
+    enabled: !showClientManager,
+  });
 
   const workspaceMap = useMemo(() => {
     const map = new Map<string, Workspace>();
@@ -286,6 +294,8 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
             </div>
           </div>
         </header>
+
+        <PullToRefreshIndicator state={pull} />
 
         <main className="mx-auto max-w-3xl space-y-6 px-6 py-7">
           {/* Quiet Liquid Glass Summary Strip */}

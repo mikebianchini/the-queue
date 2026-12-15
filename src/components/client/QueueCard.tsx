@@ -295,6 +295,7 @@ export const QueueCard: React.FC<QueueCardProps> = ({
             <button
               type="button"
               aria-label="Drag to reorder"
+              data-ptr-ignore
               onClick={(e) => e.stopPropagation()}
               onPointerDown={(e) => {
                 setSwipeX(0);

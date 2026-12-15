@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Moon, Sun } from 'lucide-react';
+import { Moon, Sun } from 'lucide-react';
 import { addTaskNote, fetchQueue, removeItem, reorderQueueItems, submitIntake } from '../../lib/api';
 import type { ThemeMode } from '../../lib/useTheme';
+import { usePullToRefresh } from '../../lib/usePullToRefresh';
+import { PullToRefreshIndicator } from '../PullToRefreshIndicator';
 import type { QueueItem, Workspace } from '../../types/queue';
 import { ClientHeader, type ClientTab } from './ClientHeader';
 import { DoneList } from './DoneList';
@@ -27,12 +29,9 @@ export const ClientView: React.FC<ClientViewProps> = ({
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [autoFocusReply, setAutoFocusReply] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [pullDistance, setPullDistance] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
-  const pullStartYRef = useRef<number | null>(null);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -63,6 +62,19 @@ export const ClientView: React.FC<ClientViewProps> = ({
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const handlePullRefresh = useCallback(async () => {
+    try {
+      await loadData();
+    } catch {
+      showToast('Could not refresh — check your connection');
+    }
+  }, [loadData, showToast]);
+
+  const pull = usePullToRefresh({
+    onRefresh: handlePullRefresh,
+    enabled: !selectedItemId,
+  });
 
   const buildingNow = useMemo(
     () => items.filter((item) => item.status === 'building'),
@@ -113,41 +125,6 @@ export const ClientView: React.FC<ClientViewProps> = ({
   const handleOpenItem = (item: QueueItem, focusReply = false) => {
     setAutoFocusReply(focusReply);
     setSelectedItemId(item.id);
-  };
-
-  const handleTouchStartPull = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (window.scrollY <= 0 && !selectedItemId) {
-      pullStartYRef.current = e.touches[0].clientY;
-    } else {
-      pullStartYRef.current = null;
-    }
-  };
-
-  const handleTouchMovePull = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (pullStartYRef.current === null || isRefreshing) return;
-    const dy = e.touches[0].clientY - pullStartYRef.current;
-    if (dy > 0 && window.scrollY <= 0) {
-      setPullDistance(Math.min(72, dy * 0.45));
-    } else {
-      setPullDistance(0);
-    }
-  };
-
-  const handleTouchEndPull = async () => {
-    pullStartYRef.current = null;
-    if (pullDistance >= 52 && !isRefreshing) {
-      setIsRefreshing(true);
-      setPullDistance(44);
-      navigator.vibrate?.(10);
-      try {
-        await loadData();
-      } finally {
-        setIsRefreshing(false);
-        setPullDistance(0);
-      }
-    } else {
-      setPullDistance(0);
-    }
   };
 
   const handleDeleteItem = async (itemId: string) => {
@@ -218,12 +195,7 @@ export const ClientView: React.FC<ClientViewProps> = ({
   const hasOpenItems = buildingNow.length > 0 || upNext.length > 0;
 
   return (
-    <div
-      className="liquid-canvas w-full"
-      onTouchStart={handleTouchStartPull}
-      onTouchMove={handleTouchMovePull}
-      onTouchEnd={() => void handleTouchEndPull()}
-    >
+    <div className="liquid-canvas w-full">
       <div className="duo-shell">
         {/* Left Pane (full screen when folded, left screen on iPhone Duo / unfolded) */}
         <div className="duo-list-pane flex flex-col">
@@ -239,26 +211,7 @@ export const ClientView: React.FC<ClientViewProps> = ({
           />
 
           {/* Native Pull-to-Refresh Indicator */}
-          {(pullDistance > 6 || isRefreshing) && (
-            <div
-              className="flex items-center justify-center overflow-hidden transition-all duration-200"
-              style={{ height: `${isRefreshing ? 40 : Math.round(pullDistance)}px` }}
-            >
-              <div
-                className="liquid-glass-card inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                <Loader2
-                  size={12}
-                  className={isRefreshing ? 'animate-spin' : ''}
-                  style={{
-                    transform: isRefreshing ? undefined : `rotate(${pullDistance * 4}deg)`,
-                  }}
-                />
-                <span>{isRefreshing ? 'Updating…' : pullDistance >= 52 ? 'Release to refresh' : 'Pull to refresh'}</span>
-              </div>
-            </div>
-          )}
+          <PullToRefreshIndicator state={pull} />
 
           <main className="mx-auto w-full max-w-md flex-1 px-5 pb-32 pt-4 md:pb-10">
             {isLoading ? (
