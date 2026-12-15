@@ -1,0 +1,402 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowUp, Camera, Loader2, MessageSquare, X } from 'lucide-react';
+import { ItemIconBadge } from '../../lib/itemIcon';
+import type { QueueItem } from '../../types/queue';
+
+interface ItemDetailSheetProps {
+  item: QueueItem | null;
+  workspaceName: string;
+  onClose: () => void;
+  onAddNote: (itemId: string, body: string, imageUrl: string | null) => Promise<void>;
+}
+
+function formatRelativeTime(iso: string): string {
+  const diffMs = Date.now() - new Date(iso).getTime();
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 1) return 'Just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
+  item,
+  workspaceName,
+  onClose,
+  onAddNote,
+}) => {
+  const [replyText, setReplyText] = useState('');
+  const [replyImage, setReplyImage] = useState<string | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+  const [isSending, setIsSending] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const threadEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!item) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (lightboxImage) {
+          setLightboxImage(null);
+        } else {
+          onClose();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [item, lightboxImage, onClose]);
+
+  useEffect(() => {
+    if (item) {
+      threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [item?.id, item?.notes?.length]);
+
+  if (!item) return null;
+
+  const statusLabel =
+    item.status === 'building'
+      ? 'Building Now'
+      : item.status === 'done'
+        ? 'Shipped'
+        : 'Up Next';
+
+  const notes = item.notes ?? [];
+  const canSend = (replyText.trim().length > 0 || replyImage !== null) && !isSending;
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setReplyImage(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handleSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!canSend) return;
+    const body = replyText.trim();
+    const image = replyImage;
+    setReplyText('');
+    setReplyImage(null);
+    setIsSending(true);
+    try {
+      await onAddNote(item.id, body, image);
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  return (
+    <div
+      className="animate-fade-in fixed inset-0 z-50 flex items-end justify-center bg-black/38 backdrop-blur-[8px]"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={item.title}
+        onClick={(e) => e.stopPropagation()}
+        className="liquid-glass-sheet animate-sheet-up flex max-h-[86dvh] w-full max-w-md flex-col rounded-t-[32px] pt-3"
+      >
+        {/* Fixed Header */}
+        <div
+          className="shrink-0 px-6 pb-4"
+          style={{ borderBottom: '1px solid var(--glass-divider)' }}
+        >
+          <div className="mb-3.5 flex justify-center">
+            <div
+              className="h-1 w-9 rounded-full"
+              style={{ backgroundColor: 'var(--border-hairline)' }}
+            />
+          </div>
+
+          <div className="mb-2.5 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              {item.status === 'building' && (
+                <span
+                  className="inline-block h-2 w-2 rounded-full"
+                  style={{
+                    backgroundColor: '#10B981',
+                    boxShadow: '0 0 8px rgba(16, 185, 129, 0.6)',
+                  }}
+                />
+              )}
+              <span
+                className="text-[11px] font-semibold uppercase tracking-[0.07em]"
+                style={{
+                  color: item.status === 'building' ? '#10B981' : 'var(--text-tertiary)',
+                }}
+              >
+                {statusLabel}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={onClose}
+              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-opacity hover:opacity-80"
+              style={{
+                backgroundColor: 'var(--glass-subtle)',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              <X size={15} strokeWidth={2.2} />
+            </button>
+          </div>
+
+          <div className="flex items-start gap-3">
+            <ItemIconBadge item={item} size="md" />
+            <div className="min-w-0 flex-1">
+              <h3
+                className="text-[19px] font-semibold leading-snug tracking-[-0.02em]"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                {item.title}
+              </h3>
+
+              {item.description && (
+                <p
+                  className="mt-1.5 text-[14px] leading-relaxed"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  {item.description}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Scrollable Conversation & Attachments */}
+        <div className="flex-1 space-y-4 overflow-y-auto px-6 py-4">
+          {item.screenshotUrl && (
+            <button
+              type="button"
+              onClick={() => setLightboxImage(item.screenshotUrl)}
+              className="block w-full cursor-pointer overflow-hidden rounded-[20px]"
+            >
+              <img
+                src={item.screenshotUrl}
+                alt="Attached screenshot"
+                className="max-h-56 w-full object-cover transition-transform duration-200 hover:scale-[1.01]"
+              />
+            </button>
+          )}
+
+          {/* Conversational Thread */}
+          <div className="space-y-3 pt-1">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5">
+                <MessageSquare size={12} strokeWidth={2.2} style={{ color: 'var(--text-tertiary)' }} />
+                <span
+                  className="text-[11px] font-semibold uppercase tracking-[0.06em]"
+                  style={{ color: 'var(--text-tertiary)' }}
+                >
+                  Conversation
+                </span>
+              </div>
+              <span
+                className="text-[11px] tabular-nums"
+                style={{ color: 'var(--text-tertiary)' }}
+              >
+                {notes.length + 1} {notes.length === 0 ? 'note' : 'notes'}
+              </span>
+            </div>
+
+            {/* Opening Client Note Bubble */}
+            <div className="flex flex-col items-end">
+              <div
+                className="max-w-[85%] rounded-[20px] rounded-br-[6px] px-4 py-2.5 text-[14px] leading-relaxed"
+                style={{
+                  backgroundColor: 'var(--accent-ink)',
+                  color: 'var(--accent-ink-fg)',
+                }}
+              >
+                <p className="whitespace-pre-wrap">{item.rawInput}</p>
+              </div>
+              <span
+                className="mt-1 px-1 text-[11px]"
+                style={{ color: 'var(--text-tertiary)' }}
+              >
+                {workspaceName} · {formatRelativeTime(item.createdAt)}
+              </span>
+            </div>
+
+            {/* Follow-up Notes */}
+            {notes.map((note) => {
+              const isClient = note.author === 'client';
+              const hasImageOnly = Boolean(note.imageUrl && !note.body);
+              return (
+                <div
+                  key={note.id}
+                  className={`animate-row-in flex flex-col ${isClient ? 'items-end' : 'items-start'}`}
+                >
+                  <div
+                    className={`max-w-[85%] overflow-hidden text-[14px] leading-relaxed ${
+                      isClient
+                        ? 'rounded-[20px] rounded-br-[6px]'
+                        : 'rounded-[20px] rounded-bl-[6px]'
+                    } ${hasImageOnly ? 'p-1.5' : 'px-4 py-2.5'}`}
+                    style={
+                      isClient
+                        ? {
+                            backgroundColor: 'var(--accent-ink)',
+                            color: 'var(--accent-ink-fg)',
+                          }
+                        : {
+                            backgroundColor: 'var(--glass-subtle)',
+                            color: 'var(--text-primary)',
+                            border: '1px solid var(--border-hairline)',
+                          }
+                    }
+                  >
+                    {note.imageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setLightboxImage(note.imageUrl ?? null)}
+                        className={`block w-full cursor-pointer overflow-hidden rounded-[14px] ${
+                          note.body ? 'mb-2' : ''
+                        }`}
+                      >
+                        <img
+                          src={note.imageUrl}
+                          alt="Note attachment"
+                          className="max-h-52 w-full object-cover"
+                        />
+                      </button>
+                    )}
+                    {note.body && <p className="whitespace-pre-wrap">{note.body}</p>}
+                  </div>
+                  <span
+                    className="mt-1 px-1 text-[11px]"
+                    style={{ color: 'var(--text-tertiary)' }}
+                  >
+                    {note.authorName} · {formatRelativeTime(note.createdAt)}
+                  </span>
+                </div>
+              );
+            })}
+
+            <div ref={threadEndRef} />
+          </div>
+        </div>
+
+        {/* Pinned Conversational Reply Input with Image Upload */}
+        <div
+          className="shrink-0 px-4 pt-3"
+          style={{
+            borderTop: '1px solid var(--glass-divider)',
+            paddingBottom: 'max(env(safe-area-inset-bottom), 16px)',
+          }}
+        >
+          {replyImage && (
+            <div className="liquid-glass-pill mb-2 inline-flex items-center gap-2 rounded-2xl p-1.5">
+              <img
+                src={replyImage}
+                alt="Attachment preview"
+                className="h-12 w-12 rounded-xl object-cover"
+              />
+              <button
+                type="button"
+                aria-label="Remove image"
+                onClick={() => setReplyImage(null)}
+                className="mr-1 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full"
+                style={{
+                  backgroundColor: 'var(--glass-subtle)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <X size={13} strokeWidth={2.4} />
+              </button>
+            </div>
+          )}
+
+          <form
+            onSubmit={handleSubmit}
+            className="liquid-glass-pill flex items-center gap-1.5 rounded-full px-1.5 py-1.5"
+          >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleFileChange}
+              className="hidden"
+            />
+            <button
+              type="button"
+              aria-label="Attach image to note"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isSending}
+              className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition-opacity hover:opacity-80 active:scale-90 disabled:opacity-40"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              <Camera size={18} strokeWidth={1.85} />
+            </button>
+
+            <input
+              type="text"
+              value={replyText}
+              onChange={(e) => setReplyText(e.target.value)}
+              placeholder="Reply or add a note..."
+              disabled={isSending}
+              className="min-w-0 flex-1 bg-transparent py-1.5 pl-1 text-[14px] outline-none placeholder:opacity-55"
+              style={{ color: 'var(--text-primary)' }}
+            />
+
+            <button
+              type="submit"
+              aria-label="Send note"
+              disabled={!canSend}
+              className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition-transform active:scale-90 disabled:cursor-default disabled:opacity-25"
+              style={{
+                backgroundColor: 'var(--accent-ink)',
+                color: 'var(--accent-ink-fg)',
+              }}
+            >
+              {isSending ? (
+                <Loader2 size={15} className="animate-spin" />
+              ) : (
+                <ArrowUp size={16} strokeWidth={2.4} />
+              )}
+            </button>
+          </form>
+        </div>
+      </div>
+
+      {/* Full-size Image Lightbox */}
+      {lightboxImage && (
+        <div
+          className="animate-fade-in fixed inset-0 z-[60] flex items-center justify-center bg-black/82 p-5 backdrop-blur-md"
+          onClick={(e) => {
+            e.stopPropagation();
+            setLightboxImage(null);
+          }}
+        >
+          <button
+            type="button"
+            aria-label="Close image"
+            onClick={() => setLightboxImage(null)}
+            className="absolute right-5 top-5 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-md"
+          >
+            <X size={18} />
+          </button>
+          <img
+            src={lightboxImage}
+            alt="Full size preview"
+            className="max-h-[85dvh] max-w-full rounded-2xl object-contain shadow-2xl"
+          />
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,64 @@
+export type ItemStatus = 'later' | 'building' | 'done';
+
+export type ItemCategory = 'bug' | 'tweak' | 'feature';
+
+export type ScopeStatus = 'included' | 'needs_quote' | 'approved';
+
+export type NoteAuthor = 'client' | 'builder';
+
+export interface TaskNote {
+  id: string;
+  author: NoteAuthor;
+  authorName: string;
+  body: string;
+  imageUrl?: string | null;
+  createdAt: string;
+}
+
+export interface Workspace {
+  slug: string;
+  name: string;
+  subtitle?: string;
+  logoUrl?: string | null;
+  titleFont?: string;
+}
+
+export interface QueueItem {
+  id: string;
+  workspaceSlug: string;
+  title: string;
+  description: string;
+  rawInput: string;
+  status: ItemStatus;
+  starred: boolean;
+  sortOrder: number;
+  category: ItemCategory;
+  scopeStatus: ScopeStatus;
+  quoteAmount: number | null;
+  screenshotUrl: string | null;
+  notes: TaskNote[];
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+}
+
+export interface IntakeResponse {
+  created: QueueItem[];
+  skippedDuplicates: number;
+  mode: 'gemini' | 'fallback';
+}
+
+export interface QueuePayload {
+  workspaces: Workspace[];
+  items: QueueItem[];
+}
+
+export interface UpdateItemPatch {
+  status?: ItemStatus;
+  starred?: boolean;
+  category?: ItemCategory;
+  scopeStatus?: ScopeStatus;
+  quoteAmount?: number | null;
+  title?: string;
+  description?: string;
+}

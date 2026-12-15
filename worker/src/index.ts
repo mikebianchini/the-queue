@@ -1,0 +1,550 @@
+import type {
+  ItemCategory,
+  ItemStatus,
+  NoteAuthor,
+  QueueItem,
+  ScopeStatus,
+  TaskNote,
+  UpdateItemPatch,
+  Workspace,
+} from '../../src/types/queue';
+import { createSeedItems, SEED_WORKSPACES } from '../../src/lib/seed';
+import { analyzeWorkerIntake } from './intake';
+import { handleMcpRequest } from './mcp';
+
+export interface Env {
+  DB: D1Database;
+  ASSETS?: Fetcher;
+  GEMINI_API_KEY?: string;
+  ALLOWED_ORIGIN?: string;
+}
+
+interface WorkspaceRow {
+  slug: string;
+  name: string;
+  subtitle: string | null;
+  logo_url: string | null;
+  title_font: string | null;
+}
+
+interface ItemRow {
+  id: string;
+  workspace_slug: string;
+  title: string;
+  description: string;
+  raw_input: string;
+  status: ItemStatus;
+  starred: number;
+  sort_order: number;
+  category: ItemCategory;
+  scope_status: ScopeStatus;
+  quote_amount: number | null;
+  screenshot_url: string | null;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+}
+
+interface NoteRow {
+  id: string;
+  item_id: string;
+  author: NoteAuthor;
+  author_name: string;
+  body: string;
+  image_url: string | null;
+  created_at: string;
+}
+
+function corsHeaders(origin: string): HeadersInit {
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'GET,POST,PATCH,DELETE,OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type,Authorization',
+  };
+}
+
+function jsonResponse(body: unknown, status = 200, origin = '*'): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json',
+      ...corsHeaders(origin),
+    },
+  });
+}
+
+function mapWorkspace(row: WorkspaceRow): Workspace {
+  return {
+    slug: row.slug,
+    name: row.name,
+    subtitle: row.subtitle ?? undefined,
+    logoUrl: row.logo_url ?? undefined,
+    titleFont: row.title_font ?? undefined,
+  };
+}
+
+function mapNote(row: NoteRow): TaskNote {
+  return {
+    id: row.id,
+    author: row.author,
+    authorName: row.author_name,
+    body: row.body,
+    imageUrl: row.image_url,
+    createdAt: row.created_at,
+  };
+}
+
+function mapItem(row: ItemRow, notes: TaskNote[]): QueueItem {
+  return {
+    id: row.id,
+    workspaceSlug: row.workspace_slug,
+    title: row.title,
+    description: row.description,
+    rawInput: row.raw_input,
+    status: row.status,
+    starred: Boolean(row.starred),
+    sortOrder: row.sort_order ?? 0,
+    category: row.category,
+    scopeStatus: row.scope_status,
+    quoteAmount: row.quote_amount,
+    screenshotUrl: row.screenshot_url,
+    notes,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    completedAt: row.completed_at,
+  };
+}
+
+async function seedIfEmpty(db: D1Database): Promise<void> {
+  const countRow = await db
+    .prepare('SELECT COUNT(*) as count FROM items')
+    .first<{ count: number }>();
+
+  if ((countRow?.count ?? 0) > 0) return;
+
+  for (const ws of SEED_WORKSPACES) {
+    await db
+      .prepare(
+        'INSERT OR IGNORE INTO workspaces (slug, name, subtitle, logo_url, title_font) VALUES (?, ?, ?, ?, ?)',
+      )
+      .bind(ws.slug, ws.name, ws.subtitle ?? null, ws.logoUrl ?? null, ws.titleFont ?? null)
+      .run();
+  }
+
+  for (const item of createSeedItems()) {
+    await db
+      .prepare(
+        `INSERT OR IGNORE INTO items
+          (id, workspace_slug, title, description, raw_input, status, starred, sort_order, category, scope_status, quote_amount, screenshot_url, created_at, updated_at, completed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        item.id,
+        item.workspaceSlug,
+        item.title,
+        item.description,
+        item.rawInput,
+        item.status,
+        item.starred ? 1 : 0,
+        item.sortOrder,
+        item.category,
+        item.scopeStatus,
+        item.quoteAmount,
+        item.screenshotUrl,
+        item.createdAt,
+        item.updatedAt,
+        item.completedAt,
+      )
+      .run();
+
+    for (const note of item.notes ?? []) {
+      await db
+        .prepare(
+          `INSERT OR IGNORE INTO task_notes (id, item_id, author, author_name, body, image_url, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          note.id,
+          item.id,
+          note.author,
+          note.authorName,
+          note.body,
+          note.imageUrl ?? null,
+          note.createdAt,
+        )
+        .run();
+    }
+  }
+}
+
+async function ensureWorkspace(db: D1Database, slug: string): Promise<void> {
+  const formatted = slug
+    .replace(/[-_]+/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+  await db
+    .prepare('INSERT OR IGNORE INTO workspaces (slug, name) VALUES (?, ?)')
+    .bind(slug, formatted)
+    .run();
+}
+
+async function listQueueFromDb(
+  db: D1Database,
+  workspaceSlug?: string,
+  status?: ItemStatus,
+): Promise<{ workspaces: Workspace[]; items: QueueItem[] }> {
+  await seedIfEmpty(db);
+  if (workspaceSlug) {
+    await ensureWorkspace(db, workspaceSlug);
+  }
+
+  const wsResult = await db
+    .prepare('SELECT slug, name, subtitle, logo_url, title_font FROM workspaces ORDER BY created_at ASC')
+    .all<WorkspaceRow>();
+
+  const conditions: string[] = [];
+  const binds: unknown[] = [];
+  if (workspaceSlug) {
+    conditions.push('workspace_slug = ?');
+    binds.push(workspaceSlug);
+  }
+  if (status) {
+    conditions.push('status = ?');
+    binds.push(status);
+  }
+
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  const itemsResult = await db
+    .prepare(`SELECT * FROM items ${where} ORDER BY sort_order ASC, updated_at DESC`)
+    .bind(...binds)
+    .all<ItemRow>();
+
+  const notesResult = await db
+    .prepare('SELECT * FROM task_notes ORDER BY created_at ASC')
+    .all<NoteRow>();
+
+  const notesByItem = new Map<string, TaskNote[]>();
+  for (const row of notesResult.results ?? []) {
+    const list = notesByItem.get(row.item_id) ?? [];
+    list.push(mapNote(row));
+    notesByItem.set(row.item_id, list);
+  }
+
+  return {
+    workspaces: (wsResult.results ?? []).map(mapWorkspace),
+    items: (itemsResult.results ?? []).map((row) =>
+      mapItem(row, notesByItem.get(row.id) ?? []),
+    ),
+  };
+}
+
+async function getItemById(db: D1Database, id: string): Promise<QueueItem | null> {
+  const row = await db.prepare('SELECT * FROM items WHERE id = ?').bind(id).first<ItemRow>();
+  if (!row) return null;
+  const notesRes = await db
+    .prepare('SELECT * FROM task_notes WHERE item_id = ? ORDER BY created_at ASC')
+    .bind(id)
+    .all<NoteRow>();
+  return mapItem(row, (notesRes.results ?? []).map(mapNote));
+}
+
+async function patchItemInDb(
+  db: D1Database,
+  id: string,
+  patch: UpdateItemPatch,
+): Promise<QueueItem | null> {
+  const existing = await getItemById(db, id);
+  if (!existing) return null;
+
+  const now = new Date().toISOString();
+  const nextStatus = patch.status ?? existing.status;
+  let completedAt = existing.completedAt;
+  if (nextStatus === 'done' && existing.status !== 'done') {
+    completedAt = now;
+  } else if (nextStatus !== 'done') {
+    completedAt = null;
+  }
+
+  await db
+    .prepare(
+      `UPDATE items
+       SET status = ?, starred = ?, category = ?, scope_status = ?, quote_amount = ?, title = ?, description = ?, completed_at = ?, updated_at = ?
+       WHERE id = ?`,
+    )
+    .bind(
+      nextStatus,
+      (patch.starred ?? existing.starred) ? 1 : 0,
+      patch.category ?? existing.category,
+      patch.scopeStatus ?? existing.scopeStatus,
+      patch.quoteAmount !== undefined ? patch.quoteAmount : existing.quoteAmount,
+      patch.title ?? existing.title,
+      patch.description ?? existing.description,
+      completedAt,
+      now,
+      id,
+    )
+    .run();
+
+  return getItemById(db, id);
+}
+
+async function addNoteInDb(
+  db: D1Database,
+  itemId: string,
+  params: {
+    author: NoteAuthor;
+    authorName?: string;
+    body: string;
+    imageUrl?: string | null;
+  },
+): Promise<{ item: QueueItem; note: TaskNote } | null> {
+  const existing = await getItemById(db, itemId);
+  if (!existing) return null;
+
+  const ws = await db
+    .prepare('SELECT name FROM workspaces WHERE slug = ?')
+    .bind(existing.workspaceSlug)
+    .first<{ name: string }>();
+
+  const now = new Date().toISOString();
+  const note: TaskNote = {
+    id: `note-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    author: params.author,
+    authorName:
+      params.authorName?.trim() ||
+      (params.author === 'builder' ? 'Mike' : ws?.name ?? 'Client'),
+    body: params.body.trim(),
+    imageUrl: params.imageUrl ?? null,
+    createdAt: now,
+  };
+
+  await db
+    .prepare(
+      'INSERT INTO task_notes (id, item_id, author, author_name, body, image_url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    )
+    .bind(
+      note.id,
+      itemId,
+      note.author,
+      note.authorName,
+      note.body,
+      note.imageUrl ?? null,
+      note.createdAt,
+    )
+    .run();
+
+  await db.prepare('UPDATE items SET updated_at = ? WHERE id = ?').bind(now, itemId).run();
+
+  const updated = await getItemById(db, itemId);
+  return updated ? { item: updated, note } : null;
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    const origin = env.ALLOWED_ORIGIN || '*';
+
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: corsHeaders(origin) });
+    }
+
+    try {
+      // Health check
+      if (url.pathname === '/api/health') {
+        return jsonResponse({ ok: true, service: 'the-queue' }, 200, origin);
+      }
+
+      // Live MCP endpoint for Antigravity & Claude Code
+      if (url.pathname === '/mcp' && request.method === 'POST') {
+        const mcpRes = await handleMcpRequest(request, {
+          listQueue: (ws, status) => listQueueFromDb(env.DB, ws, status),
+          updateItemStatus: (id, status) => patchItemInDb(env.DB, id, { status }),
+          addBuilderNote: async (itemId, body, authorName) => {
+            const res = await addNoteInDb(env.DB, itemId, {
+              author: 'builder',
+              authorName,
+              body,
+            });
+            return res?.item ?? null;
+          },
+        });
+        const headers = new Headers(mcpRes.headers);
+        Object.entries(corsHeaders(origin)).forEach(([k, v]) => headers.set(k, v));
+        return new Response(mcpRes.body, { status: mcpRes.status, headers });
+      }
+
+      // GET /api/items?w=<slug>
+      if (url.pathname === '/api/items' && request.method === 'GET') {
+        const workspace = url.searchParams.get('w')?.trim().toLowerCase() || undefined;
+        const payload = await listQueueFromDb(env.DB, workspace);
+        return jsonResponse(payload, 200, origin);
+      }
+
+      // POST /api/items (Smart Intake)
+      if (url.pathname === '/api/items' && request.method === 'POST') {
+        const body = (await request.json()) as {
+          workspaceSlug?: string;
+          rawInput?: string;
+          screenshotUrl?: string | null;
+        };
+        const workspaceSlug = (body.workspaceSlug || 'gfuchselite').trim().toLowerCase();
+        const rawInput = (body.rawInput || '').trim();
+        if (!rawInput) {
+          return jsonResponse({ error: 'rawInput is required' }, 400, origin);
+        }
+
+        const existing = await listQueueFromDb(env.DB, workspaceSlug);
+        const existingOpen = existing.items.filter((i) => i.status !== 'done');
+        const analysis = await analyzeWorkerIntake(rawInput, existingOpen, env.GEMINI_API_KEY);
+        const now = new Date().toISOString();
+
+        const minOrder = existingOpen.reduce(
+          (min, i) => Math.min(min, i.sortOrder ?? 0),
+          0,
+        );
+
+        const created: QueueItem[] = [];
+        for (let idx = 0; idx < analysis.items.length; idx++) {
+          const draft = analysis.items[idx];
+          const item: QueueItem = {
+            id: `item-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+            workspaceSlug,
+            title: draft.title,
+            description: draft.description,
+            rawInput,
+            status: 'later',
+            starred: false,
+            sortOrder: minOrder - analysis.items.length + idx,
+            category: draft.category,
+            scopeStatus: 'included',
+            quoteAmount: null,
+            screenshotUrl: body.screenshotUrl ?? null,
+            notes: [],
+            createdAt: now,
+            updatedAt: now,
+            completedAt: null,
+          };
+
+          await env.DB
+            .prepare(
+              `INSERT INTO items
+                (id, workspace_slug, title, description, raw_input, status, starred, sort_order, category, scope_status, quote_amount, screenshot_url, created_at, updated_at, completed_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            )
+            .bind(
+              item.id,
+              item.workspaceSlug,
+              item.title,
+              item.description,
+              item.rawInput,
+              item.status,
+              0,
+              item.sortOrder,
+              item.category,
+              item.scopeStatus,
+              null,
+              item.screenshotUrl,
+              item.createdAt,
+              item.updatedAt,
+              null,
+            )
+            .run();
+
+          created.push(item);
+        }
+
+        return jsonResponse(
+          {
+            created,
+            skippedDuplicates: analysis.skippedDuplicates,
+            mode: analysis.mode,
+          },
+          201,
+          origin,
+        );
+      }
+
+      // POST /api/items/reorder
+      if (url.pathname === '/api/items/reorder' && request.method === 'POST') {
+        const body = (await request.json()) as {
+          workspaceSlug?: string;
+          orderedIds?: string[];
+        };
+        const workspaceSlug = (body.workspaceSlug || 'gfuchselite').trim().toLowerCase();
+        if (!Array.isArray(body.orderedIds)) {
+          return jsonResponse({ error: 'orderedIds array is required' }, 400, origin);
+        }
+
+        const now = new Date().toISOString();
+        for (let idx = 0; idx < body.orderedIds.length; idx++) {
+          await env.DB
+            .prepare('UPDATE items SET sort_order = ?, updated_at = ? WHERE id = ? AND workspace_slug = ?')
+            .bind(idx, now, body.orderedIds[idx], workspaceSlug)
+            .run();
+        }
+        const updated = await listQueueFromDb(env.DB, workspaceSlug);
+        return jsonResponse({ items: updated.items }, 200, origin);
+      }
+
+      // POST /api/items/:id/notes
+      const notesMatch = url.pathname.match(/^\/api\/items\/([^/]+)\/notes$/);
+      if (notesMatch && request.method === 'POST') {
+        const id = decodeURIComponent(notesMatch[1]);
+        const body = (await request.json()) as {
+          author?: NoteAuthor;
+          authorName?: string;
+          body?: string;
+          imageUrl?: string | null;
+        };
+        const text = (body.body || '').trim();
+        const imageUrl = body.imageUrl ?? null;
+        if (!text && !imageUrl) {
+          return jsonResponse({ error: 'Note body or image is required' }, 400, origin);
+        }
+
+        const author: NoteAuthor = body.author === 'builder' ? 'builder' : 'client';
+        const result = await addNoteInDb(env.DB, id, {
+          author,
+          authorName: body.authorName,
+          body: text,
+          imageUrl,
+        });
+        if (!result) {
+          return jsonResponse({ error: 'Item not found' }, 404, origin);
+        }
+        return jsonResponse(result, 201, origin);
+      }
+
+      // PATCH /api/items/:id
+      const itemMatch = url.pathname.match(/^\/api\/items\/([^/]+)$/);
+      if (itemMatch && request.method === 'PATCH') {
+        const id = decodeURIComponent(itemMatch[1]);
+        const patch = (await request.json()) as UpdateItemPatch;
+        const updated = await patchItemInDb(env.DB, id, patch);
+        if (!updated) {
+          return jsonResponse({ error: 'Item not found' }, 404, origin);
+        }
+        return jsonResponse({ item: updated }, 200, origin);
+      }
+
+      // DELETE /api/items/:id
+      if (itemMatch && request.method === 'DELETE') {
+        const id = decodeURIComponent(itemMatch[1]);
+        await env.DB.prepare('DELETE FROM items WHERE id = ?').bind(id).run();
+        return jsonResponse({ deleted: true }, 200, origin);
+      }
+
+      // Static PWA assets fallback
+      if (env.ASSETS) {
+        return env.ASSETS.fetch(request);
+      }
+
+      return jsonResponse({ error: 'Not found' }, 404, origin);
+    } catch (err) {
+      return jsonResponse(
+        { error: err instanceof Error ? err.message : 'Internal server error' },
+        500,
+        origin,
+      );
+    }
+  },
+};

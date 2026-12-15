@@ -1,0 +1,47 @@
+import type { QueueItem, Workspace } from '../types/queue';
+
+export function buildClaudeCodePrompt(
+  item: QueueItem,
+  workspace?: Workspace,
+): string {
+  const clientLabel = workspace
+    ? `${workspace.name} (${workspace.slug})`
+    : item.workspaceSlug;
+
+  const lines = [
+    `# Task: ${item.title}`,
+    '',
+    `- **Client Workspace**: ${clientLabel}`,
+    `- **Category**: ${item.category}`,
+    `- **Queue Item ID**: \`${item.id}\``,
+    '',
+    '## Summary',
+    item.description || item.title,
+    '',
+    '## Original Client Note',
+    `> ${item.rawInput.replace(/\n/g, '\n> ')}`,
+  ];
+
+  if (item.notes && item.notes.length > 0) {
+    lines.push('', '## Conversation Notes');
+    for (const note of item.notes) {
+      const role = note.author === 'builder' ? 'Builder' : 'Client';
+      const imgTag = note.imageUrl ? ' [Attached image]' : '';
+      lines.push(`- **${note.authorName} (${role})**: ${note.body || '(image)'}${imgTag}`);
+    }
+  }
+
+  if (item.screenshotUrl) {
+    lines.push('', '## Attachment', 'Client attached a screenshot in The Queue.');
+  }
+
+  lines.push(
+    '',
+    '## Instructions',
+    '1. Inspect the relevant files in this project before making changes.',
+    '2. Implement the fix/feature cleanly, matching existing conventions and mobile-first styling.',
+    '3. Verify the change compiles and behaves cleanly on iOS Safari viewports.',
+  );
+
+  return lines.join('\n');
+}

@@ -1,0 +1,189 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Plugin } from 'vite';
+import type { NoteAuthor, QueueItem, UpdateItemPatch } from '../src/types/queue';
+import { analyzeClientIntake } from './intake';
+import {
+  addItems,
+  addNoteToItem,
+  deleteItem,
+  ensureWorkspace,
+  getQueue,
+  reorderItems,
+  resetStore,
+  updateItem,
+} from './store';
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json');
+  res.end(JSON.stringify(body));
+}
+
+async function readJsonBody<T>(req: IncomingMessage): Promise<T> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  const raw = Buffer.concat(chunks).toString('utf-8');
+  return raw ? (JSON.parse(raw) as T) : ({} as T);
+}
+
+export function queueApiPlugin(): Plugin {
+  return {
+    name: 'the-queue-local-api',
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        const url = new URL(req.url ?? '/', 'http://localhost');
+        if (!url.pathname.startsWith('/api/')) {
+          return next();
+        }
+
+        try {
+          // GET /api/items?w=<workspaceSlug>
+          if (req.method === 'GET' && url.pathname === '/api/items') {
+            const workspace = url.searchParams.get('w') ?? undefined;
+            if (workspace) {
+              ensureWorkspace(workspace);
+            }
+            return sendJson(res, 200, getQueue(workspace));
+          }
+
+          // POST /api/items (Smart AI Intake)
+          if (req.method === 'POST' && url.pathname === '/api/items') {
+            const body = await readJsonBody<{
+              workspaceSlug?: string;
+              rawInput?: string;
+              screenshotUrl?: string | null;
+            }>(req);
+
+            const workspaceSlug = (body.workspaceSlug || 'gfuchselite').trim().toLowerCase();
+            const rawInput = (body.rawInput || '').trim();
+            if (!rawInput) {
+              return sendJson(res, 400, { error: 'rawInput is required' });
+            }
+
+            ensureWorkspace(workspaceSlug);
+            const existingOpen = getQueue(workspaceSlug).items.filter(
+              (item) => item.status !== 'done',
+            );
+
+            const analysis = await analyzeClientIntake(rawInput, existingOpen);
+            const now = new Date().toISOString();
+
+            const minOrder = existingOpen.reduce(
+              (min, i) => Math.min(min, i.sortOrder ?? 0),
+              0,
+            );
+
+            const created: QueueItem[] = analysis.items.map((draft, index) => ({
+              id: `item-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`,
+              workspaceSlug,
+              title: draft.title,
+              description: draft.description,
+              rawInput,
+              status: 'later',
+              starred: false,
+              sortOrder: minOrder - analysis.items.length + index,
+              category: draft.category,
+              scopeStatus: 'included',
+              quoteAmount: null,
+              screenshotUrl: body.screenshotUrl ?? null,
+              notes: [],
+              createdAt: now,
+              updatedAt: now,
+              completedAt: null,
+            }));
+
+            if (created.length > 0) {
+              addItems(created);
+            }
+
+            return sendJson(res, 201, {
+              created,
+              skippedDuplicates: analysis.skippedDuplicates,
+              mode: analysis.mode,
+            });
+          }
+
+          // POST /api/items/reorder (Persist drag-to-reorder priority)
+          if (req.method === 'POST' && url.pathname === '/api/items/reorder') {
+            const body = await readJsonBody<{
+              workspaceSlug?: string;
+              orderedIds?: string[];
+            }>(req);
+            const workspaceSlug = (body.workspaceSlug || 'gfuchselite').trim().toLowerCase();
+            if (!Array.isArray(body.orderedIds)) {
+              return sendJson(res, 400, { error: 'orderedIds array is required' });
+            }
+            const items = reorderItems(workspaceSlug, body.orderedIds);
+            return sendJson(res, 200, { items });
+          }
+
+          // POST /api/items/:id/notes (Conversational task note)
+          const notesMatch = url.pathname.match(/^\/api\/items\/([^/]+)\/notes$/);
+          if (notesMatch && req.method === 'POST') {
+            const id = decodeURIComponent(notesMatch[1]);
+            const body = await readJsonBody<{
+              author?: NoteAuthor;
+              authorName?: string;
+              body?: string;
+              imageUrl?: string | null;
+            }>(req);
+
+            const text = (body.body || '').trim();
+            const imageUrl = body.imageUrl ?? null;
+            if (!text && !imageUrl) {
+              return sendJson(res, 400, { error: 'Note body or image is required' });
+            }
+
+            const author: NoteAuthor = body.author === 'builder' ? 'builder' : 'client';
+            const result = addNoteToItem(id, {
+              author,
+              authorName: body.authorName,
+              body: text,
+              imageUrl,
+            });
+            if (!result) {
+              return sendJson(res, 404, { error: 'Item not found' });
+            }
+            return sendJson(res, 201, result);
+          }
+
+          // PATCH /api/items/:id
+          const itemMatch = url.pathname.match(/^\/api\/items\/([^/]+)$/);
+          if (itemMatch && req.method === 'PATCH') {
+            const id = decodeURIComponent(itemMatch[1]);
+            const patch = await readJsonBody<UpdateItemPatch>(req);
+            const updated = updateItem(id, patch);
+            if (!updated) {
+              return sendJson(res, 404, { error: 'Item not found' });
+            }
+            return sendJson(res, 200, { item: updated });
+          }
+
+          // DELETE /api/items/:id
+          if (itemMatch && req.method === 'DELETE') {
+            const id = decodeURIComponent(itemMatch[1]);
+            const removed = deleteItem(id);
+            if (!removed) {
+              return sendJson(res, 404, { error: 'Item not found' });
+            }
+            return sendJson(res, 200, { deleted: true });
+          }
+
+          // POST /api/reset (convenience for local testing)
+          if (req.method === 'POST' && url.pathname === '/api/reset') {
+            return sendJson(res, 200, resetStore());
+          }
+
+          return sendJson(res, 404, { error: 'Not found' });
+        } catch (err) {
+          console.error('[The Queue API Error]', err);
+          return sendJson(res, 500, {
+            error: err instanceof Error ? err.message : 'Internal server error',
+          });
+        }
+      });
+    },
+  };
+}

@@ -1,0 +1,228 @@
+import type {
+  IntakeResponse,
+  NoteAuthor,
+  QueueItem,
+  QueuePayload,
+  TaskNote,
+  UpdateItemPatch,
+} from '../types/queue';
+import { createSeedItems, SEED_WORKSPACES } from './seed';
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
+const LOCAL_STORAGE_KEY = 'the-queue:v1:store';
+
+function readLocalFallback(): QueuePayload {
+  try {
+    const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as QueuePayload;
+      if (Array.isArray(parsed.items) && Array.isArray(parsed.workspaces)) {
+        parsed.items = parsed.items.map((item, idx) => ({
+          ...item,
+          sortOrder: typeof item.sortOrder === 'number' ? item.sortOrder : idx,
+          notes: Array.isArray(item.notes) ? item.notes : [],
+        }));
+        return parsed;
+      }
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  const seeded: QueuePayload = {
+    workspaces: [...SEED_WORKSPACES],
+    items: createSeedItems(),
+  };
+  writeLocalFallback(seeded);
+  return seeded;
+}
+
+function writeLocalFallback(payload: QueuePayload): void {
+  try {
+    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+export async function fetchQueue(workspaceSlug?: string): Promise<QueuePayload> {
+  const query = workspaceSlug ? `?w=${encodeURIComponent(workspaceSlug)}` : '';
+  try {
+    const res = await fetch(`${API_BASE}/api/items${query}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return (await res.json()) as QueuePayload;
+  } catch {
+    const local = readLocalFallback();
+    return {
+      workspaces: local.workspaces,
+      items: workspaceSlug
+        ? local.items.filter((item) => item.workspaceSlug === workspaceSlug)
+        : local.items,
+    };
+  }
+}
+
+export async function submitIntake(params: {
+  workspaceSlug: string;
+  rawInput: string;
+  screenshotUrl?: string | null;
+}): Promise<IntakeResponse> {
+  try {
+    const res = await fetch(`${API_BASE}/api/items`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return (await res.json()) as IntakeResponse;
+  } catch {
+    // Static-host offline fallback (e.g. GitHub Pages before Cloudflare Worker is wired)
+    const local = readLocalFallback();
+    const now = new Date().toISOString();
+    const clauses = params.rawInput
+      .split(/(?:\r?\n+|[.!?]+\s+|;\s+|\s+Also\s+)/i)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 3);
+
+    const parts = clauses.length > 0 ? clauses : [params.rawInput.trim()];
+    const created: QueueItem[] = parts.map((part, idx) => ({
+      id: `item-${Date.now()}-${idx}`,
+      workspaceSlug: params.workspaceSlug,
+      title: part.length > 52 ? `${part.slice(0, 50).trim()}…` : part,
+      description: part,
+      rawInput: params.rawInput,
+      status: 'later',
+      starred: false,
+      sortOrder: -parts.length + idx,
+      category: 'tweak',
+      scopeStatus: 'included',
+      quoteAmount: null,
+      screenshotUrl: params.screenshotUrl ?? null,
+      notes: [],
+      createdAt: now,
+      updatedAt: now,
+      completedAt: null,
+    }));
+
+    local.items = [...created, ...local.items];
+    writeLocalFallback(local);
+    return { created, skippedDuplicates: 0, mode: 'fallback' };
+  }
+}
+
+export async function patchItem(id: string, patch: UpdateItemPatch): Promise<QueueItem> {
+  try {
+    const res = await fetch(`${API_BASE}/api/items/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as { item: QueueItem };
+    return data.item;
+  } catch {
+    const local = readLocalFallback();
+    const idx = local.items.findIndex((i) => i.id === id);
+    if (idx === -1) throw new Error('Item not found');
+    const existing = local.items[idx];
+    const now = new Date().toISOString();
+    const nextStatus = patch.status ?? existing.status;
+    const updated: QueueItem = {
+      ...existing,
+      ...patch,
+      status: nextStatus,
+      completedAt:
+        nextStatus === 'done'
+          ? existing.completedAt ?? now
+          : null,
+      updatedAt: now,
+    };
+    local.items[idx] = updated;
+    writeLocalFallback(local);
+    return updated;
+  }
+}
+
+export async function addTaskNote(
+  itemId: string,
+  params: {
+    author: NoteAuthor;
+    authorName?: string;
+    body: string;
+    imageUrl?: string | null;
+  },
+): Promise<QueueItem> {
+  try {
+    const res = await fetch(`${API_BASE}/api/items/${encodeURIComponent(itemId)}/notes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as { item: QueueItem };
+    return data.item;
+  } catch {
+    const local = readLocalFallback();
+    const idx = local.items.findIndex((i) => i.id === itemId);
+    if (idx === -1) throw new Error('Item not found');
+    const existing = local.items[idx];
+    const ws = local.workspaces.find((w) => w.slug === existing.workspaceSlug);
+    const now = new Date().toISOString();
+    const note: TaskNote = {
+      id: `note-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      author: params.author,
+      authorName:
+        params.authorName?.trim() ||
+        (params.author === 'builder' ? 'Mike' : ws?.name ?? 'Client'),
+      body: params.body.trim(),
+      imageUrl: params.imageUrl ?? null,
+      createdAt: now,
+    };
+    const updated: QueueItem = {
+      ...existing,
+      notes: [...(existing.notes ?? []), note],
+      updatedAt: now,
+    };
+    local.items[idx] = updated;
+    writeLocalFallback(local);
+    return updated;
+  }
+}
+
+export async function reorderQueueItems(
+  workspaceSlug: string,
+  orderedIds: string[],
+): Promise<void> {
+  try {
+    const res = await fetch(`${API_BASE}/api/items/reorder`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workspaceSlug, orderedIds }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  } catch {
+    const local = readLocalFallback();
+    const orderMap = new Map<string, number>();
+    orderedIds.forEach((id, index) => orderMap.set(id, index));
+    const now = new Date().toISOString();
+    local.items = local.items.map((item) => {
+      if (item.workspaceSlug !== workspaceSlug) return item;
+      const nextOrder = orderMap.get(item.id);
+      if (nextOrder === undefined) return item;
+      return { ...item, sortOrder: nextOrder, updatedAt: now };
+    });
+    writeLocalFallback(local);
+  }
+}
+
+export async function removeItem(id: string): Promise<void> {
+  try {
+    const res = await fetch(`${API_BASE}/api/items/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  } catch {
+    const local = readLocalFallback();
+    local.items = local.items.filter((i) => i.id !== id);
+    writeLocalFallback(local);
+  }
+}
