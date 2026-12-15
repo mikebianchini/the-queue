@@ -710,6 +710,41 @@ export default {
         return jsonResponse({ workspace: row ? mapWorkspace(row) : { slug, name } }, 201, origin);
       }
 
+      // GET /api/workspaces/:slug/claude-status (Booleans only — never leaks secret values)
+      const wsStatusMatch = url.pathname.match(/^\/api\/workspaces\/([^/]+)\/claude-status$/);
+      if (wsStatusMatch && request.method === 'GET') {
+        const slug = decodeURIComponent(wsStatusMatch[1]).toLowerCase();
+        const existing = await env.DB
+          .prepare('SELECT slug, claude_fire_url FROM workspaces WHERE slug = ?')
+          .bind(slug)
+          .first<{ slug: string; claude_fire_url: string | null }>();
+        if (!existing) {
+          return jsonResponse({ error: 'Workspace not found' }, 404, origin);
+        }
+        const fireSecretName = fireTokenSecretName(slug);
+        const mcpSecretName = mcpKeySecretName(slug);
+        const envMap = env as unknown as Record<string, unknown>;
+        const hasFireUrl = Boolean(existing.claude_fire_url && isClaudeFireUrl(existing.claude_fire_url));
+        const hasFireToken =
+          typeof envMap[fireSecretName] === 'string' &&
+          (envMap[fireSecretName] as string).trim().length > 0;
+        const hasMcpKey =
+          typeof envMap[mcpSecretName] === 'string' &&
+          (envMap[mcpSecretName] as string).trim().length > 0;
+        return jsonResponse(
+          {
+            slug,
+            hasFireUrl,
+            hasFireToken,
+            hasMcpKey,
+            fireSecretName,
+            mcpSecretName,
+          },
+          200,
+          origin,
+        );
+      }
+
       // PATCH /api/workspaces/:slug
       const wsMatch = url.pathname.match(/^\/api\/workspaces\/([^/]+)$/);
       if (wsMatch && request.method === 'PATCH') {

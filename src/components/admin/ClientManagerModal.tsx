@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { importWorkspaceBrandApi } from '../../lib/api';
 import type { UpsertWorkspaceInput, Workspace } from '../../types/queue';
+import { ClaudeSetupWizard } from './ClaudeSetupWizard';
 
 interface ClientManagerModalProps {
   open: boolean;
@@ -46,6 +47,7 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
   onDelete,
 }) => {
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
+  const [setupClaudeSlug, setSetupClaudeSlug] = useState<string | null>(null);
   const [isAdding, setIsAdding] = useState(false);
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
@@ -224,6 +226,9 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
   };
 
   const showingForm = isAdding || editingSlug !== null;
+  const setupWorkspace = setupClaudeSlug
+    ? workspaces.find((w) => w.slug === setupClaudeSlug) ?? null
+    : null;
 
   return (
     <div
@@ -269,7 +274,18 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
 
         {/* Body */}
         <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
-          {showingForm ? (
+          {setupWorkspace ? (
+            <ClaudeSetupWizard
+              workspace={setupWorkspace}
+              onBack={() => setSetupClaudeSlug(null)}
+              onSaveFireUrl={async (wsSlug, nextFireUrl) => {
+                await onUpdate(wsSlug, {
+                  name: setupWorkspace.name,
+                  claudeFireUrl: nextFireUrl,
+                });
+              }}
+            />
+          ) : showingForm ? (
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="flex items-center justify-between">
                 <span
@@ -752,6 +768,28 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
                     </div>
 
                     <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setSetupClaudeSlug(ws.slug)}
+                        title="Connect this client's Claude project"
+                        className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold transition-colors hover:opacity-90 ${
+                          ws.claudeFireUrl
+                            ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+                            : ''
+                        }`}
+                        style={
+                          ws.claudeFireUrl
+                            ? undefined
+                            : {
+                                backgroundColor: 'var(--glass-subtle)',
+                                color: 'var(--text-secondary)',
+                              }
+                        }
+                      >
+                        <Sparkles size={11} />
+                        <span>{ws.claudeFireUrl ? 'Claude ✓' : 'Claude'}</span>
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => void handleCopyClientLink(ws.slug)}

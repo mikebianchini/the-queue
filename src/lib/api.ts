@@ -348,6 +348,29 @@ export async function deleteWorkspaceApi(slug: string): Promise<void> {
   }
 }
 
+export interface WorkspaceClaudeStatus {
+  slug: string;
+  hasFireUrl: boolean;
+  hasFireToken: boolean;
+  hasMcpKey: boolean;
+  fireSecretName: string;
+  mcpSecretName: string;
+}
+
+export async function fetchWorkspaceClaudeStatus(
+  slug: string,
+): Promise<WorkspaceClaudeStatus | null> {
+  try {
+    const res = await fetch(
+      `${API_BASE}/api/workspaces/${encodeURIComponent(slug)}/claude-status`,
+    );
+    if (!res.ok) return null;
+    return (await res.json()) as WorkspaceClaudeStatus;
+  } catch {
+    return null;
+  }
+}
+
 export async function importWorkspaceBrandApi(params: {
   websiteUrl?: string;
   githubRepo?: string;
