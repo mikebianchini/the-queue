@@ -394,6 +394,35 @@ export async function saveWorkspaceClaudeConfig(
   return (await res.json()) as WorkspaceClaudeStatus;
 }
 
+export interface TestClaudeResult {
+  mcpOk: boolean;
+  taskCount: number;
+  hasValidFireUrl: boolean;
+  hasFireToken: boolean;
+  fireOk: boolean | null;
+  fireMessage: string;
+  sessionUrl: string | null;
+}
+
+export async function testWorkspaceClaudeConnection(
+  slug: string,
+  sendPing = true,
+): Promise<TestClaudeResult> {
+  const res = await fetch(
+    `${API_BASE}/api/workspaces/${encodeURIComponent(slug)}/test-claude`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sendPing }),
+    },
+  );
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return (await res.json()) as TestClaudeResult;
+}
+
 export async function importWorkspaceBrandApi(params: {
   websiteUrl?: string;
   githubRepo?: string;

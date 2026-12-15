@@ -7,11 +7,14 @@ import {
   KeyRound,
   Loader2,
   RefreshCw,
+  Send,
   Sparkles,
 } from 'lucide-react';
 import {
   fetchWorkspaceClaudeStatus,
   saveWorkspaceClaudeConfig,
+  testWorkspaceClaudeConnection,
+  type TestClaudeResult,
   type WorkspaceClaudeStatus,
 } from '../../lib/api';
 import type { Workspace } from '../../types/queue';
@@ -49,6 +52,9 @@ export const ClaudeSetupWizard: React.FC<ClaudeSetupWizardProps> = ({
   } | null>(null);
   const [savingMcp, setSavingMcp] = useState(false);
   const [generatedMcpKey, setGeneratedMcpKey] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<TestClaudeResult | null>(null);
+  const [testError, setTestError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const checkStatus = useCallback(async () => {
@@ -124,6 +130,21 @@ export const ClaudeSetupWizard: React.FC<ClaudeSetupWizardProps> = ({
     }
   };
 
+  const handleTestConnection = async () => {
+    if (testing) return;
+    setTesting(true);
+    setTestResult(null);
+    setTestError(null);
+    try {
+      const result = await testWorkspaceClaudeConnection(workspace.slug, true);
+      setTestResult(result);
+    } catch (err) {
+      setTestError(err instanceof Error ? err.message : 'Test failed');
+    } finally {
+      setTesting(false);
+    }
+  };
+
   const origin =
     typeof window !== 'undefined' && window.location.origin.startsWith('http')
       ? window.location.origin
@@ -190,11 +211,59 @@ export const ClaudeSetupWizard: React.FC<ClaudeSetupWizardProps> = ({
         >
           Connect {workspace.name} to Claude
         </h3>
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {badge(Boolean(status?.hasFireUrl), 'Fire URL')}
-          {badge(Boolean(status?.hasFireToken), 'Fire Token')}
-          {badge(Boolean(status?.hasMcpKey), 'MCP Connector Key')}
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {badge(Boolean(status?.hasFireUrl), 'Fire URL')}
+            {badge(Boolean(status?.hasFireToken), 'Fire Token')}
+            {badge(Boolean(status?.hasMcpKey), 'MCP Connector Key')}
+          </div>
+
+          <button
+            type="button"
+            disabled={testing || !status?.hasFireUrl || !status?.hasFireToken}
+            onClick={() => void handleTestConnection()}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-semibold transition-transform active:scale-95 disabled:opacity-40"
+            style={{
+              backgroundColor: 'var(--accent-ink)',
+              color: 'var(--accent-ink-fg)',
+            }}
+            title="Send a harmless test ping to Claude and verify MCP readiness"
+          >
+            {testing ? (
+              <Loader2 size={11} className="animate-spin" />
+            ) : (
+              <Send size={11} />
+            )}
+            <span>{testing ? 'Testing…' : 'Test Connection'}</span>
+          </button>
         </div>
+
+        {(testResult || testError) && (
+          <div
+            className={`mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-[14px] px-3 py-2 text-[12px] font-medium ${
+              testError || testResult?.fireOk === false
+                ? 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+            }`}
+          >
+            <span>
+              {testError
+                ? testError
+                : `${testResult?.fireMessage}${testResult?.mcpOk ? ` · MCP ready (${testResult.taskCount} tasks)` : ' · MCP key not set yet'}`}
+            </span>
+            {testResult?.sessionUrl && (
+              <a
+                href={testResult.sessionUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex shrink-0 items-center gap-1 font-semibold underline"
+              >
+                Open Test Thread
+                <ExternalLink size={11} />
+              </a>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Step 1: Scheduled Task + Intake Prompt */}

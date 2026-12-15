@@ -821,6 +821,107 @@ export default {
         );
       }
 
+      // POST /api/workspaces/:slug/test-claude (Verify MCP key + optionally fire a live test ping to Claude)
+      const wsTestClaudeMatch = url.pathname.match(/^\/api\/workspaces\/([^/]+)\/test-claude$/);
+      if (wsTestClaudeMatch && request.method === 'POST') {
+        const slug = decodeURIComponent(wsTestClaudeMatch[1]).toLowerCase();
+        const body = (await request.json().catch(() => ({}))) as { sendPing?: boolean };
+        const ws = await env.DB
+          .prepare('SELECT slug, name, claude_fire_url, claude_fire_token, mcp_key FROM workspaces WHERE slug = ?')
+          .bind(slug)
+          .first<{
+            slug: string;
+            name: string;
+            claude_fire_url: string | null;
+            claude_fire_token?: string | null;
+            mcp_key?: string | null;
+          }>();
+        if (!ws) {
+          return jsonResponse({ error: 'Workspace not found' }, 404, origin);
+        }
+
+        const envMap = env as unknown as Record<string, unknown>;
+        const fireSecret = envMap[fireTokenSecretName(slug)];
+        const fireToken =
+          typeof fireSecret === 'string' && fireSecret.trim()
+            ? fireSecret.trim()
+            : (ws.claude_fire_token?.trim() ?? '');
+
+        const mcpSecret = envMap[mcpKeySecretName(slug)];
+        const mcpKey =
+          typeof mcpSecret === 'string' && mcpSecret.trim().length >= 32
+            ? mcpSecret.trim()
+            : (ws.mcp_key?.trim() ?? '');
+
+        const fireUrl = ws.claude_fire_url?.trim() ?? '';
+        const hasValidFireUrl = Boolean(fireUrl && isClaudeFireUrl(fireUrl));
+        const hasFireToken = Boolean(fireToken);
+        const hasValidMcp = mcpKey.length >= 32;
+
+        // Verify D1 read for this client's MCP scope
+        const queueData = await listQueueFromDb(env.DB, slug);
+        const mcpOk = hasValidMcp;
+        const taskCount = queueData.items.length;
+
+        let fireOk: boolean | null = null;
+        let fireMessage = '';
+        let sessionUrl: string | null = null;
+
+        if (body.sendPing) {
+          if (!hasValidFireUrl) {
+            fireOk = false;
+            fireMessage = 'Fire URL is missing or invalid.';
+          } else if (!hasFireToken) {
+            fireOk = false;
+            fireMessage = 'Fire Token is missing — paste and save it in Step 2.';
+          } else {
+            try {
+              const fireRes = await fetch(fireUrl, {
+                method: 'POST',
+                headers: {
+                  Authorization: `Bearer ${fireToken}`,
+                  'anthropic-beta': CLAUDE_FIRE_BETA,
+                  'anthropic-version': '2023-06-01',
+                  'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                  text: `# Task: Connection Test (${ws.name})\n\nThis is a quick connection test from The Queue. No code changes are needed — simply confirm you received this message and can call list_tasks from The Queue connector, then stop.`,
+                }),
+              });
+              if (fireRes.ok) {
+                const fired = (await fireRes.json().catch(() => ({}))) as {
+                  claude_code_session_url?: string;
+                };
+                fireOk = true;
+                sessionUrl = fired.claude_code_session_url ?? null;
+                fireMessage = 'Connected! Claude accepted the test ping and started a thread.';
+              } else {
+                fireOk = false;
+                const errText = await fireRes.text();
+                fireMessage = `Claude API returned ${fireRes.status}: ${errText.slice(0, 140)}`;
+              }
+            } catch (err) {
+              fireOk = false;
+              fireMessage = err instanceof Error ? err.message : 'Network error reaching Claude API';
+            }
+          }
+        }
+
+        return jsonResponse(
+          {
+            mcpOk,
+            taskCount,
+            hasValidFireUrl,
+            hasFireToken,
+            fireOk,
+            fireMessage,
+            sessionUrl,
+          },
+          200,
+          origin,
+        );
+      }
+
       // PATCH /api/workspaces/:slug
       const wsMatch = url.pathname.match(/^\/api\/workspaces\/([^/]+)$/);
       if (wsMatch && request.method === 'PATCH') {
