@@ -113,6 +113,17 @@ function mapDispatch(row: DispatchRow): AgentDispatch {
 
 const CLAUDE_FIRE_BETA = 'experimental-cc-routine-2026-04-01';
 
+function sanitizeFireToken(raw?: string | null): string {
+  if (!raw) return '';
+  return raw
+    .trim()
+    .replace(/^['"]+|['"]+$/g, '')
+    .replace(/^Authorization:\s*/i, '')
+    .replace(/^Bearer\s+/i, '')
+    .replace(/['"\\]+$/g, '')
+    .trim();
+}
+
 /** Worker secret holding a client's scheduled-task API token, e.g. CLAUDE_FIRE_TOKEN_GFUCHSELITE */
 function fireTokenSecretName(slug: string): string {
   return `CLAUDE_FIRE_TOKEN_${slug.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}`;
@@ -780,7 +791,7 @@ export default {
             : existing.claude_fire_url;
         const nextFireToken =
           body.claudeFireToken !== undefined
-            ? body.claudeFireToken?.trim() || null
+            ? sanitizeFireToken(body.claudeFireToken) || null
             : (existing.claude_fire_token ?? null);
         const nextMcpKey =
           body.mcpKey !== undefined
@@ -842,10 +853,11 @@ export default {
 
         const envMap = env as unknown as Record<string, unknown>;
         const fireSecret = envMap[fireTokenSecretName(slug)];
-        const fireToken =
+        const fireToken = sanitizeFireToken(
           typeof fireSecret === 'string' && fireSecret.trim()
-            ? fireSecret.trim()
-            : (ws.claude_fire_token?.trim() ?? '');
+            ? fireSecret
+            : ws.claude_fire_token,
+        );
 
         const mcpSecret = envMap[mcpKeySecretName(slug)];
         const mcpKey =
@@ -1185,10 +1197,11 @@ export default {
           const fireUrl = wsRow?.claude_fire_url?.trim();
           const tokenName = fireTokenSecretName(item.workspaceSlug);
           const envToken = (env as unknown as Record<string, unknown>)[tokenName];
-          const token =
+          const token = sanitizeFireToken(
             typeof envToken === 'string' && envToken.trim()
-              ? envToken.trim()
-              : (wsRow?.claude_fire_token?.trim() ?? '');
+              ? envToken
+              : wsRow?.claude_fire_token,
+          );
           const active = await env.DB
             .prepare(
               "SELECT external_url FROM agent_dispatches WHERE item_id = ? AND agent = 'claude_project' AND status = 'dispatched' LIMIT 1",
