@@ -421,7 +421,11 @@ export default {
         (url.pathname === '/' || url.pathname === '/admin' || url.pathname === '/admin/') &&
         env.ASSETS
       ) {
-        const assetRes = await env.ASSETS.fetch(new Request(new URL('/index.html', url.origin), request));
+        // Fetch "/" directly from ASSETS (fetching "/index.html" returns a 307 redirect with an empty body)
+        const assetRes = await env.ASSETS.fetch(new Request(new URL('/', url.origin), { method: 'GET' }));
+        if (!assetRes.ok) {
+          return env.ASSETS.fetch(request);
+        }
         let html = await assetRes.text();
         const isAdmin = url.pathname.startsWith('/admin');
         const wsSlug = url.searchParams.get('w')?.trim().toLowerCase();
