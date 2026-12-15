@@ -52,6 +52,8 @@ interface ItemRow {
   quote_amount: number | null;
   screenshot_url: string | null;
   screenshot_reactions_json?: string | null;
+  notes_text?: string | null;
+  notes_images_json?: string | null;
   created_at: string;
   updated_at: string;
   completed_at: string | null;
@@ -179,6 +181,17 @@ function mapNote(row: NoteRow): TaskNote {
   };
 }
 
+function parseStringArray(raw?: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((v): v is string => typeof v === 'string' && v.length > 0);
+  } catch {
+    return [];
+  }
+}
+
 function mapItem(row: ItemRow, notes: TaskNote[]): QueueItem {
   return {
     id: row.id,
@@ -194,6 +207,8 @@ function mapItem(row: ItemRow, notes: TaskNote[]): QueueItem {
     quoteAmount: row.quote_amount,
     screenshotUrl: row.screenshot_url,
     screenshotReactions: parseReactions(row.screenshot_reactions_json),
+    notesText: row.notes_text ?? null,
+    notesImages: parseStringArray(row.notes_images_json),
     notes,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -352,10 +367,15 @@ async function patchItemInDb(
     completedAt = null;
   }
 
+  const nextNotesText =
+    patch.notesText !== undefined ? patch.notesText : (existing.notesText ?? null);
+  const nextNotesImages =
+    patch.notesImages !== undefined ? patch.notesImages : (existing.notesImages ?? []);
+
   await db
     .prepare(
       `UPDATE items
-       SET status = ?, starred = ?, category = ?, scope_status = ?, quote_amount = ?, screenshot_url = ?, title = ?, description = ?, completed_at = ?, updated_at = ?
+       SET status = ?, starred = ?, category = ?, scope_status = ?, quote_amount = ?, screenshot_url = ?, notes_text = ?, notes_images_json = ?, title = ?, description = ?, completed_at = ?, updated_at = ?
        WHERE id = ?`,
     )
     .bind(
@@ -365,6 +385,8 @@ async function patchItemInDb(
       patch.scopeStatus ?? existing.scopeStatus,
       patch.quoteAmount !== undefined ? patch.quoteAmount : existing.quoteAmount,
       patch.screenshotUrl !== undefined ? patch.screenshotUrl : existing.screenshotUrl,
+      nextNotesText,
+      JSON.stringify(nextNotesImages),
       patch.title ?? existing.title,
       patch.description ?? existing.description,
       completedAt,

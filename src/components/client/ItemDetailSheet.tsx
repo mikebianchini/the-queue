@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Camera, Download, Loader2, MessageSquare, Trash2, X } from 'lucide-react';
+import { ArrowUp, Camera, Download, FileText, Loader2, MessageSquare, Trash2, X } from 'lucide-react';
 import { downloadImage } from '../../lib/downloadImage';
 import { ItemIconBadge } from '../../lib/itemIcon';
 import {
@@ -361,7 +361,77 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
             </div>
           )}
 
-          {/* Conversational Thread */}
+          {/* Read-Only Task Notes (Admin-authored, visible to anyone) */}
+          {(item.notesText?.trim() || (item.notesImages?.length ?? 0) > 0) && (
+            <div
+              className="space-y-2.5 rounded-[20px] p-4"
+              style={{
+                backgroundColor: 'var(--glass-subtle)',
+                border: '1px solid var(--border-hairline)',
+              }}
+            >
+              <div className="flex items-center gap-1.5">
+                <FileText size={12} strokeWidth={2.2} style={{ color: 'var(--text-tertiary)' }} />
+                <span
+                  className="text-[11px] font-semibold uppercase tracking-[0.06em]"
+                  style={{ color: 'var(--text-tertiary)' }}
+                >
+                  Notes
+                </span>
+              </div>
+
+              {item.notesText?.trim() && (
+                <p
+                  className="whitespace-pre-wrap text-[14px] leading-relaxed"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  {item.notesText}
+                </p>
+              )}
+
+              {(item.notesImages?.length ?? 0) > 0 && (
+                <div className="flex flex-wrap gap-2 pt-0.5">
+                  {(item.notesImages ?? []).map((imgUrl, idx) => (
+                    <div
+                      key={`${item.id}-client-note-img-${idx}`}
+                      className="relative overflow-hidden rounded-[14px]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLightbox({
+                            url: imgUrl,
+                            filename: `${item.title}-note-${idx + 1}`,
+                          })
+                        }
+                        className="block cursor-zoom-in"
+                      >
+                        <img
+                          src={imgUrl}
+                          alt={`Task note image ${idx + 1}`}
+                          className="h-32 w-auto max-w-[240px] rounded-[14px] object-cover"
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Download image"
+                        title="Download image"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void downloadImage(imgUrl, `${item.title}-note-${idx + 1}`);
+                        }}
+                        className="absolute right-1.5 top-1.5 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition-colors hover:bg-black/80"
+                      >
+                        <Download size={12} strokeWidth={2.3} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Comments Thread */}
           <div className="space-y-3 pt-1">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
@@ -370,14 +440,14 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
                   className="text-[11px] font-semibold uppercase tracking-[0.06em]"
                   style={{ color: 'var(--text-tertiary)' }}
                 >
-                  Conversation
+                  Comments
                 </span>
               </div>
               <span
                 className="text-[11px] tabular-nums"
                 style={{ color: 'var(--text-tertiary)' }}
               >
-                {notes.length + 1} {notes.length === 0 ? 'note' : 'notes'}
+                {notes.length + 1} {notes.length === 0 ? 'comment' : 'comments'}
               </span>
             </div>
 
@@ -609,7 +679,7 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
               type="text"
               value={replyText}
               onChange={(e) => setReplyText(e.target.value)}
-              placeholder="Reply or add a note..."
+              placeholder="Add a comment..."
               disabled={isSending}
               className="min-w-0 flex-1 bg-transparent py-1.5 pl-1 text-[14px] outline-none placeholder:opacity-55"
               style={{ color: 'var(--text-primary)' }}
@@ -657,22 +727,24 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
             onClick={(e) => e.stopPropagation()}
             className="max-h-[70dvh] max-w-full rounded-2xl object-contain shadow-2xl"
           />
-          <QuickReactionBar
-            reactions={
-              lightbox.isScreenshot
-                ? item.screenshotReactions
-                : notes.find((n) => n.id === lightbox.noteId)?.reactions
-            }
-            currentAuthor="client"
-            onToggle={(emoji) => {
-              if (lightbox.isScreenshot) {
-                return onToggleScreenshotReaction(item.id, emoji);
+          {(lightbox.isScreenshot || lightbox.noteId) && (
+            <QuickReactionBar
+              reactions={
+                lightbox.isScreenshot
+                  ? item.screenshotReactions
+                  : notes.find((n) => n.id === lightbox.noteId)?.reactions
               }
-              if (lightbox.noteId) {
-                return onToggleNoteReaction(item.id, lightbox.noteId, emoji);
-              }
-            }}
-          />
+              currentAuthor="client"
+              onToggle={(emoji) => {
+                if (lightbox.isScreenshot) {
+                  return onToggleScreenshotReaction(item.id, emoji);
+                }
+                if (lightbox.noteId) {
+                  return onToggleNoteReaction(item.id, lightbox.noteId, emoji);
+                }
+              }}
+            />
+          )}
           <div className="flex items-center gap-2.5">
             <button
               type="button"

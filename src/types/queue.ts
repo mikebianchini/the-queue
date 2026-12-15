@@ -78,6 +78,8 @@ export interface QueueItem {
   quoteAmount: number | null;
   screenshotUrl: string | null;
   screenshotReactions?: NoteReaction[];
+  notesText?: string | null;
+  notesImages?: string[];
   notes: TaskNote[];
   createdAt: string;
   updatedAt: string;
@@ -102,6 +104,8 @@ export interface UpdateItemPatch {
   scopeStatus?: ScopeStatus;
   quoteAmount?: number | null;
   screenshotUrl?: string | null;
+  notesText?: string | null;
+  notesImages?: string[];
   title?: string;
   description?: string;
 }

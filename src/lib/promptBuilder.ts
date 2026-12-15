@@ -32,8 +32,12 @@ export function buildClaudeCodePrompt(
     `> ${item.rawInput.replace(/\n/g, '\n> ')}`,
   );
 
+  if (item.notesText?.trim()) {
+    lines.push('', '## Task Notes', item.notesText.trim());
+  }
+
   if (item.notes && item.notes.length > 0) {
-    lines.push('', '## Conversation Notes');
+    lines.push('', '## Comments');
     for (const note of item.notes) {
       const role = note.author === 'builder' ? 'Builder' : 'Client';
       const imgTag = note.imageUrl ? ' [Attached image]' : '';

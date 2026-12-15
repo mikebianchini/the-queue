@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowUp,
   Camera,
@@ -6,6 +6,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  FileText,
   Image as ImageIcon,
   Loader2,
   MessageCircle,
@@ -91,9 +92,51 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
   const [replyText, setReplyText] = useState('');
   const [replyImage, setReplyImage] = useState<string | null>(null);
   const [isReplying, setIsReplying] = useState(false);
+  const [notesDraft, setNotesDraft] = useState(item.notesText ?? '');
+  const [notesSaveState, setNotesSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const notesFileInputRef = useRef<HTMLInputElement>(null);
 
   const notes = item.notes ?? [];
+  const notesImages = item.notesImages ?? [];
+  const hasTaskNotes = Boolean((item.notesText ?? '').trim() || notesImages.length > 0);
+
+  useEffect(() => {
+    setNotesDraft(item.notesText ?? '');
+  }, [item.id, item.notesText]);
+
+  const handleSaveTaskNotes = async () => {
+    const trimmed = notesDraft.trim();
+    const current = (item.notesText ?? '').trim();
+    if (trimmed === current) return;
+    setNotesSaveState('saving');
+    try {
+      await onUpdate(item.id, { notesText: trimmed || null });
+      setNotesSaveState('saved');
+      window.setTimeout(() => setNotesSaveState('idle'), 1800);
+    } catch {
+      setNotesSaveState('idle');
+    }
+  };
+
+  const handleAddNoteImageFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      if (typeof reader.result === 'string') {
+        const nextImages = [...notesImages, reader.result];
+        await onUpdate(item.id, { notesImages: nextImages });
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handleRemoveTaskNoteImage = async (index: number) => {
+    const nextImages = notesImages.filter((_, idx) => idx !== index);
+    await onUpdate(item.id, { notesImages: nextImages });
+  };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -271,6 +314,22 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
             </>
           )}
 
+          {hasTaskNotes && (
+            <>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                className="inline-flex cursor-pointer items-center gap-1 font-medium transition-opacity hover:opacity-80"
+                style={{ color: 'var(--text-secondary)' }}
+                title="View or edit task notes"
+              >
+                <FileText size={12} strokeWidth={2} />
+                <span>Notes</span>
+              </button>
+            </>
+          )}
+
           <span aria-hidden="true">·</span>
           <button
             type="button"
@@ -282,7 +341,9 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
           >
             <MessageCircle size={12} strokeWidth={2} />
             <span className="font-medium tabular-nums">
-              {notes.length > 0 ? `${notes.length} ${notes.length === 1 ? 'reply' : 'replies'}` : 'Reply'}
+              {notes.length > 0
+                ? `${notes.length} ${notes.length === 1 ? 'comment' : 'comments'}`
+                : 'Comments'}
             </span>
           </button>
         </div>
@@ -401,29 +462,177 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
         </div>
       )}
 
-      {/* Full-width Conversation Drawer */}
+      {/* Full-width Notes & Comments Drawer */}
       {expanded && (
         <div
-          className="mt-4 space-y-3 rounded-[18px] p-4"
+          className="mt-4 space-y-5 rounded-[18px] p-4"
           style={{
             backgroundColor: 'var(--glass-subtle)',
             border: '1px solid var(--border-hairline)',
           }}
         >
-          <div className="flex items-center justify-between">
-            <span
-              className="text-[10px] font-semibold uppercase tracking-[0.06em]"
-              style={{ color: 'var(--text-tertiary)' }}
-            >
-              Conversation
-            </span>
-            <span
-              className="text-[11px] tabular-nums"
-              style={{ color: 'var(--text-tertiary)' }}
-            >
-              {notes.length + 1} {notes.length === 0 ? 'note' : 'notes'}
-            </span>
+          {/* Admin-Editable Task Notes (Visible to Client, Admin-only Edit) */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <FileText size={12} strokeWidth={2.2} style={{ color: 'var(--text-tertiary)' }} />
+                <span
+                  className="text-[10px] font-semibold uppercase tracking-[0.06em]"
+                  style={{ color: 'var(--text-tertiary)' }}
+                >
+                  Notes
+                </span>
+                <span
+                  className="text-[10px]"
+                  style={{ color: 'var(--text-tertiary)' }}
+                >
+                  · Visible to client
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {notesSaveState === 'saving' && (
+                  <span className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
+                    Saving…
+                  </span>
+                )}
+                {notesSaveState === 'saved' && (
+                  <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                    Saved
+                  </span>
+                )}
+                {notesDraft.trim() !== (item.notesText ?? '').trim() &&
+                  notesSaveState !== 'saving' && (
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveTaskNotes()}
+                      className="cursor-pointer rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+                      style={{
+                        backgroundColor: 'var(--accent-ink)',
+                        color: 'var(--accent-ink-fg)',
+                      }}
+                    >
+                      Save
+                    </button>
+                  )}
+                <input
+                  ref={notesFileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleAddNoteImageFile}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => notesFileInputRef.current?.click()}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-opacity hover:opacity-80"
+                  style={{
+                    backgroundColor: 'var(--glass-surface-strong)',
+                    border: '1px solid var(--border-hairline)',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  <Camera size={11} strokeWidth={2} />
+                  <span>Add Image</span>
+                </button>
+              </div>
+            </div>
+
+            <textarea
+              rows={3}
+              value={notesDraft}
+              onChange={(e) => setNotesDraft(e.target.value)}
+              onBlur={() => void handleSaveTaskNotes()}
+              placeholder="Add specs, links, or working notes for this task..."
+              className="w-full resize-y rounded-[14px] px-3.5 py-2.5 text-[13px] leading-relaxed outline-none placeholder:opacity-50"
+              style={{
+                backgroundColor: 'var(--glass-surface-strong)',
+                border: '1px solid var(--border-hairline)',
+                color: 'var(--text-primary)',
+              }}
+            />
+
+            {notesImages.length > 0 && (
+              <div className="flex flex-wrap gap-2.5">
+                {notesImages.map((imgUrl, idx) => (
+                  <div
+                    key={`${item.id}-note-img-${idx}`}
+                    className="relative overflow-hidden rounded-[12px]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLightbox({
+                          url: imgUrl,
+                          filename: `${item.title}-note-${idx + 1}`,
+                          onRemove: async () => {
+                            await handleRemoveTaskNoteImage(idx);
+                            setLightbox(null);
+                          },
+                        })
+                      }
+                      className="block cursor-zoom-in"
+                    >
+                      <img
+                        src={imgUrl}
+                        alt={`Task note image ${idx + 1}`}
+                        className="h-28 w-auto max-w-[200px] rounded-[12px] object-cover"
+                      />
+                    </button>
+                    <div className="absolute right-1.5 top-1.5 flex items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label="Download note image"
+                        title="Download image"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void downloadImage(imgUrl, `${item.title}-note-${idx + 1}`);
+                        }}
+                        className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition-colors hover:bg-black/80"
+                      >
+                        <Download size={11} strokeWidth={2.3} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Remove note image"
+                        title="Remove image"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleRemoveTaskNoteImage(idx);
+                        }}
+                        className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition-colors hover:bg-rose-600"
+                      >
+                        <X size={11} strokeWidth={2.4} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
+
+          {/* Comments Section */}
+          <div
+            className="space-y-3 pt-4"
+            style={{ borderTop: '1px solid var(--glass-divider)' }}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5">
+                <MessageCircle size={12} strokeWidth={2.2} style={{ color: 'var(--text-tertiary)' }} />
+                <span
+                  className="text-[10px] font-semibold uppercase tracking-[0.06em]"
+                  style={{ color: 'var(--text-tertiary)' }}
+                >
+                  Comments
+                </span>
+              </div>
+              <span
+                className="text-[11px] tabular-nums"
+                style={{ color: 'var(--text-tertiary)' }}
+              >
+                {notes.length + 1} {notes.length === 0 ? 'comment' : 'comments'}
+              </span>
+            </div>
 
           <div className="space-y-2.5">
             {/* Original Client Note */}
@@ -720,7 +929,7 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
               type="text"
               value={replyText}
               onChange={(e) => setReplyText(e.target.value)}
-              placeholder="Reply to client..."
+              placeholder="Write a comment..."
               disabled={isReplying}
               className="min-w-0 flex-1 bg-transparent py-1 pl-1 text-[13px] outline-none placeholder:opacity-55"
               style={{ color: 'var(--text-primary)' }}
@@ -742,6 +951,7 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
               )}
             </button>
           </form>
+          </div>
         </div>
       )}
       {/* Full-size Image Lightbox in Admin Console */}
@@ -764,22 +974,24 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
             onClick={(e) => e.stopPropagation()}
             className="max-h-[72dvh] max-w-full rounded-2xl object-contain shadow-2xl"
           />
-          <QuickReactionBar
-            reactions={
-              lightbox.isScreenshot
-                ? item.screenshotReactions
-                : notes.find((n) => n.id === lightbox.noteId)?.reactions
-            }
-            currentAuthor="builder"
-            onToggle={(emoji) => {
-              if (lightbox.isScreenshot) {
-                return onToggleScreenshotReaction(item.id, emoji);
+          {(lightbox.isScreenshot || lightbox.noteId) && (
+            <QuickReactionBar
+              reactions={
+                lightbox.isScreenshot
+                  ? item.screenshotReactions
+                  : notes.find((n) => n.id === lightbox.noteId)?.reactions
               }
-              if (lightbox.noteId) {
-                return onToggleNoteReaction(item.id, lightbox.noteId, emoji);
-              }
-            }}
-          />
+              currentAuthor="builder"
+              onToggle={(emoji) => {
+                if (lightbox.isScreenshot) {
+                  return onToggleScreenshotReaction(item.id, emoji);
+                }
+                if (lightbox.noteId) {
+                  return onToggleNoteReaction(item.id, lightbox.noteId, emoji);
+                }
+              }}
+            />
+          )}
           <div className="flex items-center gap-2.5">
             <button
               type="button"
