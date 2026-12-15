@@ -105,6 +105,27 @@ export function queueApiPlugin(): Plugin {
             return sendJson(res, 200, { deleted: true });
           }
 
+          // POST /api/suggest-title
+          if (req.method === 'POST' && url.pathname === '/api/suggest-title') {
+            const body = await readJsonBody<{
+              currentTitle?: string;
+              notesText?: string;
+            }>(req);
+            const firstLine = (body.notesText || '')
+              .split(/\n+/)
+              .map((l) => l.replace(/^[-•*\d.)\s]+/, '').trim())
+              .find((l) => l.length >= 10);
+            const candidate = firstLine
+              ? (firstLine.split(/[.!?]/)[0] || firstLine).trim().slice(0, 64)
+              : null;
+            const suggestedTitle =
+              candidate &&
+              candidate.toLowerCase() !== (body.currentTitle || '').trim().toLowerCase()
+                ? candidate.charAt(0).toUpperCase() + candidate.slice(1)
+                : null;
+            return sendJson(res, 200, { suggestedTitle });
+          }
+
           // GET /api/items?w=<workspaceSlug>
           if (req.method === 'GET' && url.pathname === '/api/items') {
             const workspace = url.searchParams.get('w') ?? undefined;

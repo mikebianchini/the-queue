@@ -502,6 +502,25 @@ export async function dispatchToAgentApi(params: {
   };
 }
 
+export async function suggestTaskTitle(params: {
+  currentTitle: string;
+  notesText: string;
+  description?: string;
+}): Promise<string | null> {
+  try {
+    const res = await fetch(`${API_BASE}/api/suggest-title`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { suggestedTitle?: string | null };
+    return data.suggestedTitle?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function removeItem(id: string): Promise<void> {
   try {
     const res = await fetch(`${API_BASE}/api/items/${encodeURIComponent(id)}`, {

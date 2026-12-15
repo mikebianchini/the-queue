@@ -13,10 +13,11 @@ import {
   MessageCircle,
   Pencil,
   Send,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
-import { dispatchToAgentApi } from '../../lib/api';
+import { dispatchToAgentApi, suggestTaskTitle } from '../../lib/api';
 import { downloadImage } from '../../lib/downloadImage';
 import { buildClaudeCodePrompt } from '../../lib/promptBuilder';
 import { ItemIconBadge } from '../../lib/itemIcon';
@@ -132,6 +133,8 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
   const [isReplying, setIsReplying] = useState(false);
   const [notesDraft, setNotesDraft] = useState(item.notesText ?? '');
   const [notesSaveState, setNotesSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [suggestedTitle, setSuggestedTitle] = useState<string | null>(null);
+  const [isApplyingTitle, setIsApplyingTitle] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const notesFileInputRef = useRef<HTMLInputElement>(null);
 
@@ -152,8 +155,34 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
       await onUpdate(item.id, { notesText: trimmed || null });
       setNotesSaveState('saved');
       window.setTimeout(() => setNotesSaveState('idle'), 1800);
+      if (trimmed.length >= 10) {
+        const suggestion = await suggestTaskTitle({
+          currentTitle: item.title,
+          notesText: trimmed,
+          description: item.description,
+        });
+        if (suggestion && suggestion.toLowerCase() !== item.title.trim().toLowerCase()) {
+          setSuggestedTitle(suggestion);
+        }
+      } else {
+        setSuggestedTitle(null);
+      }
     } catch {
       setNotesSaveState('idle');
+    }
+  };
+
+  const handleApplySuggestedTitle = async () => {
+    if (!suggestedTitle || isApplyingTitle) return;
+    setIsApplyingTitle(true);
+    try {
+      await onUpdate(item.id, {
+        title: suggestedTitle,
+        category: detectTaskCategory(suggestedTitle),
+      });
+      setSuggestedTitle(null);
+    } finally {
+      setIsApplyingTitle(false);
     }
   };
 
@@ -717,6 +746,46 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
                 color: 'var(--text-primary)',
               }}
             />
+
+            {suggestedTitle && (
+              <div className="animate-row-in flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-violet-500/25 bg-violet-500/10 px-3 py-2 text-[12px]">
+                <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                  <Sparkles size={13} className="shrink-0 text-violet-500" />
+                  <span className="shrink-0" style={{ color: 'var(--text-secondary)' }}>
+                    Update title to
+                  </span>
+                  <span
+                    className="truncate font-semibold"
+                    style={{ color: 'var(--text-primary)' }}
+                    title={suggestedTitle}
+                  >
+                    &ldquo;{suggestedTitle}&rdquo;
+                  </span>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={isApplyingTitle}
+                    onClick={() => void handleApplySuggestedTitle()}
+                    className="cursor-pointer rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-transform active:scale-95 disabled:opacity-50"
+                    style={{
+                      backgroundColor: 'var(--accent-ink)',
+                      color: 'var(--accent-ink-fg)',
+                    }}
+                  >
+                    {isApplyingTitle ? 'Updating…' : 'Apply'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSuggestedTitle(null)}
+                    className="cursor-pointer rounded-full px-2 py-0.5 text-[11px] font-medium transition-opacity hover:opacity-100"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            )}
 
             {notesImages.length > 0 && (
               <div className="flex flex-wrap gap-2.5">

@@ -242,3 +242,104 @@ export async function analyzeWorkerIntake(
     return fallbackAnalyze(rawInput, existingOpen);
   }
 }
+
+function fallbackSuggestTitle(currentTitle: string, notesText: string): string | null {
+  const firstLine = notesText
+    .split(/\n+/)
+    .map((l) => l.replace(/^[-•*\d.)\s]+/, '').trim())
+    .find((l) => l.length >= 10);
+  if (!firstLine) return null;
+  const candidate = toConciseHeadline(firstLine.split(/[.!?]/)[0] || firstLine, null);
+  if (!candidate || candidate.length < 8) return null;
+  if (candidate.toLowerCase() === currentTitle.trim().toLowerCase()) return null;
+  if (similarity(candidate, currentTitle) >= 0.72) return null;
+  return candidate;
+}
+
+export async function suggestUpdatedTitle(
+  currentTitle: string,
+  notesText: string,
+  description: string,
+  apiKey?: string,
+): Promise<string | null> {
+  const trimmedNotes = notesText.trim();
+  if (trimmedNotes.length < 8) return null;
+
+  const trimmedKey = apiKey?.trim();
+  if (!trimmedKey) {
+    return fallbackSuggestTitle(currentTitle, trimmedNotes);
+  }
+
+  try {
+    const prompt = [
+      'You are an assistant for a client project queue app.',
+      'A builder just updated the Task Notes for a task. Decide if the current task title should be updated to better reflect the new notes.',
+      'Rules:',
+      '1. If the current title is already accurate and clear, return {"suggestedTitle": null}.',
+      '2. If the updated notes meaningfully clarify, narrow, or change the task, propose ONE crisp, scannable 4-8 word title (no quotes, no trailing period).',
+      '3. Return ONLY valid JSON matching: {"suggestedTitle": "..." | null}',
+      '',
+      `CURRENT TITLE: ${currentTitle}`,
+      description ? `ORIGINAL DESCRIPTION: ${description}` : '',
+      `UPDATED NOTES:\n${trimmedNotes}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const response = await fetch('https://generativelanguage.googleapis.com/v1/interactions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': trimmedKey,
+      },
+      body: JSON.stringify({
+        model: 'gemini-4-hydrogen',
+        input: prompt,
+        store: false,
+      }),
+    });
+
+    if (!response.ok) {
+      return fallbackSuggestTitle(currentTitle, trimmedNotes);
+    }
+
+    const data = (await response.json()) as {
+      outputs?: Array<{ text?: string }>;
+      steps?: Array<{
+        type?: string;
+        content?: Array<{ type?: string; text?: string }>;
+      }>;
+    };
+
+    const textParts: string[] = [];
+    if (Array.isArray(data.steps)) {
+      for (const step of data.steps) {
+        if (step.type === 'model_output' && Array.isArray(step.content)) {
+          for (const part of step.content) {
+            if (part.type === 'text' && part.text) textParts.push(part.text);
+          }
+        }
+      }
+    }
+    if (textParts.length === 0 && Array.isArray(data.outputs)) {
+      for (const out of data.outputs) {
+        if (out.text) textParts.push(out.text);
+      }
+    }
+
+    const fullText = textParts.join('\n').trim();
+    const jsonMatch = fullText.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) {
+      return fallbackSuggestTitle(currentTitle, trimmedNotes);
+    }
+
+    const parsed = JSON.parse(jsonMatch[0]) as { suggestedTitle?: string | null };
+    const candidate = typeof parsed.suggestedTitle === 'string' ? parsed.suggestedTitle.trim() : null;
+    if (!candidate || candidate.toLowerCase() === currentTitle.trim().toLowerCase()) {
+      return null;
+    }
+    return candidate.slice(0, 90);
+  } catch {
+    return fallbackSuggestTitle(currentTitle, trimmedNotes);
+  }
+}

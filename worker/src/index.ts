@@ -14,7 +14,7 @@ import type {
 } from '../../src/types/queue';
 import { createSeedItems, SEED_WORKSPACES } from '../../src/lib/seed';
 import { buildClaudeCodePrompt } from '../../src/lib/promptBuilder';
-import { analyzeWorkerIntake } from './intake';
+import { analyzeWorkerIntake, suggestUpdatedTitle } from './intake';
 import { handleMcpRequest } from './mcp';
 import { handleClientMcpRequest, keysMatch, mcpKeySecretName } from './clientMcp';
 
@@ -1006,6 +1006,27 @@ export default {
           200,
           origin,
         );
+      }
+
+      // POST /api/suggest-title (Offer updated 4-8 word title when notes change)
+      if (url.pathname === '/api/suggest-title' && request.method === 'POST') {
+        const body = (await request.json()) as {
+          currentTitle?: string;
+          notesText?: string;
+          description?: string;
+        };
+        const currentTitle = (body.currentTitle || '').trim();
+        const notesText = (body.notesText || '').trim();
+        if (!currentTitle || !notesText) {
+          return jsonResponse({ suggestedTitle: null }, 200, origin);
+        }
+        const suggestedTitle = await suggestUpdatedTitle(
+          currentTitle,
+          notesText,
+          body.description || '',
+          env.GEMINI_API_KEY,
+        );
+        return jsonResponse({ suggestedTitle }, 200, origin);
       }
 
       // GET /api/items?w=<slug>
