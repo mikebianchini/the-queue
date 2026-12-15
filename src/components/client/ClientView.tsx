@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Moon, SlidersHorizontal, Sun } from 'lucide-react';
+import { isBuilderUnlocked, navigateSpa } from '../../lib/adminAuth';
 import { addTaskNote, fetchQueue, removeItem, reorderQueueItems, submitIntake } from '../../lib/api';
 import type { ThemeMode } from '../../lib/useTheme';
 import { usePullToRefresh } from '../../lib/usePullToRefresh';
@@ -278,19 +279,20 @@ export const ClientView: React.FC<ClientViewProps> = ({
                 )}
               </button>
 
-              <a
-                href="/admin"
-                onClick={(e) => {
-                  e.preventDefault();
-                  window.history.pushState({}, '', '/admin');
-                  window.dispatchEvent(new PopStateEvent('popstate'));
-                }}
-                className="liquid-glass-card inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-medium opacity-75 transition-opacity hover:opacity-100 active:scale-95"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                <SlidersHorizontal size={12} strokeWidth={2} />
-                <span>Admin</span>
-              </a>
+              {isBuilderUnlocked() && (
+                <a
+                  href="/admin"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateSpa('/admin');
+                  }}
+                  className="liquid-glass-card inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-medium opacity-75 transition-opacity hover:opacity-100 active:scale-95"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  <SlidersHorizontal size={12} strokeWidth={2} />
+                  <span>Admin</span>
+                </a>
+              )}
             </div>
           </main>
 

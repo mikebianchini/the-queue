@@ -357,6 +357,18 @@ body {
   }
 }
 
+@keyframes pinShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px); }
+  40% { transform: translateX(8px); }
+  60% { transform: translateX(-6px); }
+  80% { transform: translateX(6px); }
+}
+
+.animate-pin-shake {
+  animation: pinShake 0.36s ease-in-out;
+}
+
 .animate-emerald-ping {
   animation: emeraldPulse 2.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }

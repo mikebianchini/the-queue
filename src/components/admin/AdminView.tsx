@@ -13,6 +13,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { navigateSpa } from '../../lib/adminAuth';
 import {
   addTaskNote,
   createWorkspaceApi,
@@ -282,6 +283,10 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
 
               <a
                 href={`/?w=${encodeURIComponent(previewSlug)}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigateSpa(`/?w=${encodeURIComponent(previewSlug)}`);
+                }}
                 className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[13px] font-semibold transition-opacity hover:opacity-90"
                 style={{
                   backgroundColor: 'var(--accent-ink)',

@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { CheckCircle2, Layers } from 'lucide-react';
+import { navigateSpa } from '../../lib/adminAuth';
 import { BrandLockup } from '../BrandLockup';
 
 export type ClientTab = 'queue' | 'done';
@@ -19,6 +20,23 @@ export const ClientHeader: React.FC<ClientHeaderProps> = ({
   activeTab,
   onTabChange,
 }) => {
+  const tapCountRef = useRef(0);
+  const tapTimerRef = useRef<number | null>(null);
+
+  // Hidden 3-tap gesture on theQueue. logo to jump straight to /admin
+  const handleLogoTap = () => {
+    tapCountRef.current += 1;
+    if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
+    if (tapCountRef.current >= 3) {
+      tapCountRef.current = 0;
+      navigateSpa('/admin');
+      return;
+    }
+    tapTimerRef.current = window.setTimeout(() => {
+      tapCountRef.current = 0;
+    }, 650);
+  };
+
   return (
     <header
       className="liquid-glass-header sticky top-0 z-20"
@@ -30,7 +48,9 @@ export const ClientHeader: React.FC<ClientHeaderProps> = ({
       <div className="mx-auto max-w-md px-5 pb-3 pt-1.5">
         {/* Single-row symmetrical co-branded header */}
         <div className="mb-3 flex items-center justify-between gap-3">
-          <BrandLockup size="md" />
+          <div onClick={handleLogoTap} className="cursor-default">
+            <BrandLockup size="md" />
+          </div>
 
           <div className="flex min-w-0 items-center gap-2">
             <span
