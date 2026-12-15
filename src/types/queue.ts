@@ -35,6 +35,25 @@ export interface UpsertWorkspaceInput {
   githubRepo?: string | null;
 }
 
+export type DispatchAgent = 'claude_cloud' | 'claude_local' | 'antigravity';
+
+export type DispatchStatus = 'pending' | 'dispatched' | 'completed' | 'failed';
+
+export interface AgentDispatch {
+  id: string;
+  itemId: string;
+  workspaceSlug: string;
+  agent: DispatchAgent;
+  status: DispatchStatus;
+  targetRepo?: string | null;
+  targetPath?: string | null;
+  prompt: string;
+  externalUrl?: string | null;
+  error?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface QueueItem {
   id: string;
   workspaceSlug: string;

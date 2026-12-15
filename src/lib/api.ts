@@ -1,4 +1,6 @@
 import type {
+  AgentDispatch,
+  DispatchAgent,
   IntakeResponse,
   NoteAuthor,
   QueueItem,
@@ -290,6 +292,26 @@ export async function deleteWorkspaceApi(slug: string): Promise<void> {
     local.items = local.items.filter((i) => i.workspaceSlug !== slug);
     writeLocalFallback(local);
   }
+}
+
+export async function dispatchToAgentApi(params: {
+  itemId: string;
+  agent: DispatchAgent;
+  prompt: string;
+}): Promise<{ dispatch: AgentDispatch | null; needsGithubToken?: boolean }> {
+  const res = await fetch(`${API_BASE}/api/dispatches`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error((err as { error?: string }).error || `HTTP ${res.status}`);
+  }
+  return (await res.json()) as {
+    dispatch: AgentDispatch | null;
+    needsGithubToken?: boolean;
+  };
 }
 
 export async function removeItem(id: string): Promise<void> {

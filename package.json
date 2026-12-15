@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "cf:types": "wrangler types",
     "cf:migrate": "wrangler d1 migrations apply the-queue-db --remote",
+    "bridge": "node scripts/agent-bridge.mjs",
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {

@@ -4,7 +4,9 @@ import {
   Camera,
   Check,
   ChevronDown,
+  Cloud,
   Copy,
+  ExternalLink,
   Image as ImageIcon,
   Loader2,
   MessageCircle,
@@ -13,9 +15,11 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { dispatchToAgentApi } from '../../lib/api';
 import { buildAgentLaunchCommand, buildClaudeCodePrompt } from '../../lib/promptBuilder';
 import { ItemIconBadge } from '../../lib/itemIcon';
 import type {
+  DispatchAgent,
   ItemStatus,
   QueueItem,
   UpdateItemPatch,
@@ -57,6 +61,12 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
 }) => {
   const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
   const [showPushMenu, setShowPushMenu] = useState(false);
+  const [isDispatching, setIsDispatching] = useState(false);
+  const [dispatchResult, setDispatchResult] = useState<{
+    message: string;
+    url?: string | null;
+    isError?: boolean;
+  } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -114,12 +124,59 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
     await copyText(buildClaudeCodePrompt(item, workspace), 'Copied');
   };
 
-  const handlePushToAgent = async (agent: 'claude' | 'antigravity') => {
+  const handlePushToAgent = async (agent: DispatchAgent) => {
     setShowPushMenu(false);
-    const cmd = buildAgentLaunchCommand(agent, item, workspace);
-    await copyText(cmd, agent === 'claude' ? 'Claude Ready' : 'AGY Ready');
-    if (item.status !== 'building') {
-      await onUpdate(item.id, { status: 'building' });
+    setIsDispatching(true);
+    setDispatchResult(null);
+
+    const fullPrompt = buildClaudeCodePrompt(item, workspace);
+
+    try {
+      const res = await dispatchToAgentApi({
+        itemId: item.id,
+        agent,
+        prompt: fullPrompt,
+      });
+
+      if (item.status !== 'building') {
+        await onUpdate(item.id, { status: 'building' });
+      }
+
+      if (agent === 'claude_cloud') {
+        if (res.dispatch?.externalUrl) {
+          setDispatchResult({
+            message: 'Sent to Claude Cloud',
+            url: res.dispatch.externalUrl,
+          });
+        } else if (res.needsGithubToken) {
+          await copyText(fullPrompt, 'Prompt Copied');
+          setDispatchResult({
+            message: 'Set GITHUB_TOKEN secret on Worker for 1-click Cloud Issues',
+            isError: true,
+          });
+        } else if (res.dispatch?.error) {
+          setDispatchResult({ message: res.dispatch.error, isError: true });
+        }
+      } else {
+        const cliAgent = agent === 'claude_local' ? 'claude' : 'antigravity';
+        await copyText(
+          buildAgentLaunchCommand(cliAgent, item, workspace),
+          agent === 'antigravity' ? 'Queued for AGY' : 'Queued for Claude',
+        );
+        setDispatchResult({
+          message:
+            agent === 'antigravity'
+              ? 'Queued for Antigravity Bridge (auto-opens when Mac is awake)'
+              : 'Queued for Claude CLI Bridge + command copied',
+        });
+      }
+    } catch (err) {
+      setDispatchResult({
+        message: err instanceof Error ? err.message : 'Dispatch failed',
+        isError: true,
+      });
+    } finally {
+      setIsDispatching(false);
     }
   };
 
@@ -254,46 +311,76 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
 
               <button
                 type="button"
+                disabled={isDispatching}
                 onClick={() => setShowPushMenu((v) => !v)}
-                className="liquid-glass-card inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-[12px] font-semibold active:scale-95"
+                className="liquid-glass-card inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-[12px] font-semibold active:scale-95 disabled:opacity-50"
                 style={{ color: 'var(--text-primary)' }}
-                title="Push task to Claude Code or Antigravity"
+                title="Push task to Claude Cloud, Antigravity, or Claude CLI"
               >
-                <Send size={12} strokeWidth={2.1} />
+                {isDispatching ? (
+                  <Loader2 size={12} className="animate-spin" />
+                ) : (
+                  <Send size={12} strokeWidth={2.1} />
+                )}
                 <span>Push</span>
                 <ChevronDown size={12} strokeWidth={2.2} />
               </button>
 
               {showPushMenu && (
                 <div
-                  className="liquid-glass-pill absolute right-0 top-10 z-30 w-60 rounded-[18px] p-1.5"
+                  className="liquid-glass-pill absolute right-0 top-10 z-30 w-68 rounded-[18px] p-1.5"
                   onMouseLeave={() => setShowPushMenu(false)}
                 >
                   <div
-                    className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.06em]"
+                    className="truncate px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.06em]"
                     style={{ color: 'var(--text-tertiary)' }}
                   >
-                    {workspace?.repoPath || workspace?.githubRepo || workspace?.name || 'Target Project'}
+                    {workspace?.githubRepo || workspace?.repoPath || workspace?.name || 'Target Project'}
                   </div>
 
                   <button
                     type="button"
-                    onClick={() => void handlePushToAgent('claude')}
-                    className="liquid-glass-row flex w-full cursor-pointer items-center gap-2 rounded-[12px] px-3 py-2 text-left text-[12px] font-semibold"
+                    onClick={() => void handlePushToAgent('claude_cloud')}
+                    className="liquid-glass-row flex w-full cursor-pointer items-start gap-2.5 rounded-[12px] px-3 py-2 text-left"
                     style={{ color: 'var(--text-primary)' }}
                   >
-                    <Terminal size={13} style={{ color: '#F59E0B' }} />
-                    <span>Push to Claude Code</span>
+                    <Cloud size={14} className="mt-0.5 shrink-0 text-sky-500" />
+                    <div>
+                      <div className="text-[12px] font-semibold">Claude Cloud (24/7)</div>
+                      <div className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>
+                        Creates @claude GitHub Issue · works lid closed
+                      </div>
+                    </div>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => void handlePushToAgent('antigravity')}
-                    className="liquid-glass-row flex w-full cursor-pointer items-center gap-2 rounded-[12px] px-3 py-2 text-left text-[12px] font-semibold"
+                    className="liquid-glass-row flex w-full cursor-pointer items-start gap-2.5 rounded-[12px] px-3 py-2 text-left"
                     style={{ color: 'var(--text-primary)' }}
                   >
-                    <Terminal size={13} style={{ color: '#10B981' }} />
-                    <span>Push to Antigravity</span>
+                    <Terminal size={14} className="mt-0.5 shrink-0 text-emerald-500" />
+                    <div>
+                      <div className="text-[12px] font-semibold">Antigravity Chat (Mac)</div>
+                      <div className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>
+                        Queues in D1 · auto-opens chat when Mac wakes
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handlePushToAgent('claude_local')}
+                    className="liquid-glass-row flex w-full cursor-pointer items-start gap-2.5 rounded-[12px] px-3 py-2 text-left"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    <Terminal size={14} className="mt-0.5 shrink-0 text-amber-500" />
+                    <div>
+                      <div className="text-[12px] font-semibold">Claude Code CLI (Mac)</div>
+                      <div className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>
+                        Queues for bridge + copies terminal command
+                      </div>
+                    </div>
                   </button>
                 </div>
               )}
@@ -346,6 +433,30 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Dispatch Status Banner */}
+      {dispatchResult && (
+        <div
+          className={`mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[14px] px-3.5 py-2 text-[12px] font-medium ${
+            dispatchResult.isError
+              ? 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
+              : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+          }`}
+        >
+          <span>{dispatchResult.message}</span>
+          {dispatchResult.url && (
+            <a
+              href={dispatchResult.url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 font-semibold underline"
+            >
+              Open Issue
+              <ExternalLink size={12} />
+            </a>
+          )}
+        </div>
+      )}
 
       {/* Full-width Conversation Drawer */}
       {expanded && (

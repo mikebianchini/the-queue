@@ -1,4 +1,7 @@
 import type {
+  AgentDispatch,
+  DispatchAgent,
+  DispatchStatus,
   ItemCategory,
   ItemStatus,
   NoteAuthor,
@@ -16,6 +19,7 @@ export interface Env {
   DB: D1Database;
   ASSETS?: Fetcher;
   GEMINI_API_KEY?: string;
+  GITHUB_TOKEN?: string;
   ALLOWED_ORIGIN?: string;
 }
 
@@ -55,6 +59,38 @@ interface NoteRow {
   body: string;
   image_url: string | null;
   created_at: string;
+}
+
+interface DispatchRow {
+  id: string;
+  item_id: string;
+  workspace_slug: string;
+  agent: DispatchAgent;
+  status: DispatchStatus;
+  target_repo: string | null;
+  target_path: string | null;
+  prompt: string;
+  external_url: string | null;
+  error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+function mapDispatch(row: DispatchRow): AgentDispatch {
+  return {
+    id: row.id,
+    itemId: row.item_id,
+    workspaceSlug: row.workspace_slug,
+    agent: row.agent,
+    status: row.status,
+    targetRepo: row.target_repo,
+    targetPath: row.target_path,
+    prompt: row.prompt,
+    externalUrl: row.external_url,
+    error: row.error,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
 }
 
 function corsHeaders(origin: string): HeadersInit {
@@ -602,6 +638,182 @@ export default {
         const headers = new Headers(mcpRes.headers);
         Object.entries(corsHeaders(origin)).forEach(([k, v]) => headers.set(k, v));
         return new Response(mcpRes.body, { status: mcpRes.status, headers });
+      }
+
+      // GET /api/dispatches?status=pending
+      if (url.pathname === '/api/dispatches' && request.method === 'GET') {
+        const statusFilter = url.searchParams.get('status')?.trim();
+        const rows = statusFilter
+          ? await env.DB
+              .prepare('SELECT * FROM agent_dispatches WHERE status = ? ORDER BY created_at ASC LIMIT 50')
+              .bind(statusFilter)
+              .all<DispatchRow>()
+          : await env.DB
+              .prepare('SELECT * FROM agent_dispatches ORDER BY created_at DESC LIMIT 50')
+              .all<DispatchRow>();
+        return jsonResponse(
+          { dispatches: (rows.results ?? []).map(mapDispatch) },
+          200,
+          origin,
+        );
+      }
+
+      // POST /api/dispatches (Queue for Local Bridge OR fire 24/7 Cloud GitHub Issue/@claude)
+      if (url.pathname === '/api/dispatches' && request.method === 'POST') {
+        const body = (await request.json()) as {
+          itemId?: string;
+          agent?: DispatchAgent;
+          prompt?: string;
+        };
+        const itemId = (body.itemId || '').trim();
+        const agent: DispatchAgent =
+          body.agent === 'claude_cloud' || body.agent === 'claude_local'
+            ? body.agent
+            : 'antigravity';
+        if (!itemId) {
+          return jsonResponse({ error: 'itemId is required' }, 400, origin);
+        }
+
+        const item = await getItemById(env.DB, itemId);
+        if (!item) {
+          return jsonResponse({ error: 'Item not found' }, 404, origin);
+        }
+
+        const wsRow = await env.DB
+          .prepare(
+            'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo FROM workspaces WHERE slug = ?',
+          )
+          .bind(item.workspaceSlug)
+          .first<WorkspaceRow>();
+
+        const promptText = (body.prompt || item.title).trim();
+        const now = new Date().toISOString();
+        const dispatchId = `disp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+        let status: DispatchStatus = 'pending';
+        let externalUrl: string | null = null;
+        let errorMsg: string | null = null;
+        let needsGithubToken = false;
+
+        // Cloud 24/7 execution: create a GitHub Issue mentioning @claude on the client's bound repo
+        if (agent === 'claude_cloud') {
+          const repo = wsRow?.github_repo?.trim();
+          const ghToken = env.GITHUB_TOKEN?.trim();
+
+          if (!repo) {
+            status = 'failed';
+            errorMsg = 'No GitHub Repo configured for this client. Set it in Manage Clients.';
+          } else if (!ghToken) {
+            status = 'pending';
+            needsGithubToken = true;
+            errorMsg =
+              'Saved to queue. Run `npx wrangler secret put GITHUB_TOKEN` to auto-create GitHub @claude Issues 24/7.';
+          } else {
+            const issueBody = `@claude\n\n${promptText}\n\n---\n*Dispatched from [The Queue](https://the-queue.mikebianchini.workers.dev/admin)*`;
+            const ghRes = await fetch(`https://api.github.com/repos/${repo}/issues`, {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${ghToken}`,
+                Accept: 'application/vnd.github+json',
+                'Content-Type': 'application/json',
+                'User-Agent': 'the-queue-worker',
+              },
+              body: JSON.stringify({
+                title: `[The Queue] ${item.title}`,
+                body: issueBody,
+              }),
+            });
+
+            if (ghRes.ok) {
+              const issue = (await ghRes.json()) as { html_url?: string };
+              status = 'dispatched';
+              externalUrl = issue.html_url ?? null;
+            } else {
+              status = 'failed';
+              const errText = await ghRes.text();
+              errorMsg = `GitHub API ${ghRes.status}: ${errText.slice(0, 180)}`;
+            }
+          }
+        }
+
+        await env.DB
+          .prepare(
+            `INSERT INTO agent_dispatches
+              (id, item_id, workspace_slug, agent, status, target_repo, target_path, prompt, external_url, error, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(
+            dispatchId,
+            item.id,
+            item.workspaceSlug,
+            agent,
+            status,
+            wsRow?.github_repo ?? null,
+            wsRow?.repo_path ?? null,
+            promptText,
+            externalUrl,
+            errorMsg,
+            now,
+            now,
+          )
+          .run();
+
+        // Automatically move task to Building Now when dispatched
+        if (item.status !== 'building') {
+          await patchItemInDb(env.DB, item.id, { status: 'building' });
+        }
+
+        const createdRow = await env.DB
+          .prepare('SELECT * FROM agent_dispatches WHERE id = ?')
+          .bind(dispatchId)
+          .first<DispatchRow>();
+
+        return jsonResponse(
+          {
+            dispatch: createdRow ? mapDispatch(createdRow) : null,
+            needsGithubToken,
+          },
+          201,
+          origin,
+        );
+      }
+
+      // PATCH /api/dispatches/:id (Bridge updates status after spawning Antigravity/Claude chat)
+      const dispMatch = url.pathname.match(/^\/api\/dispatches\/([^/]+)$/);
+      if (dispMatch && request.method === 'PATCH') {
+        const id = decodeURIComponent(dispMatch[1]);
+        const patch = (await request.json()) as {
+          status?: DispatchStatus;
+          externalUrl?: string | null;
+          error?: string | null;
+        };
+        const now = new Date().toISOString();
+        await env.DB
+          .prepare(
+            `UPDATE agent_dispatches
+             SET status = COALESCE(?, status),
+                 external_url = COALESCE(?, external_url),
+                 error = COALESCE(?, error),
+                 updated_at = ?
+             WHERE id = ?`,
+          )
+          .bind(
+            patch.status ?? null,
+            patch.externalUrl ?? null,
+            patch.error ?? null,
+            now,
+            id,
+          )
+          .run();
+        const updated = await env.DB
+          .prepare('SELECT * FROM agent_dispatches WHERE id = ?')
+          .bind(id)
+          .first<DispatchRow>();
+        return jsonResponse(
+          { dispatch: updated ? mapDispatch(updated) : null },
+          200,
+          origin,
+        );
       }
 
       // GET /api/items?w=<slug>
