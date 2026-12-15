@@ -101,33 +101,41 @@ function toConciseHeadline(clause: string, contextPrefix: string | null): string
 }
 
 async function callGeminiJson(prompt: string, apiKey: string): Promise<string | null> {
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          temperature: 0.2,
+  const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'];
+  for (const model of models) {
+    try {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            generationConfig: {
+              responseMimeType: 'application/json',
+              temperature: 0.2,
+            },
+          }),
         },
-      }),
-    },
-  );
-  if (!response.ok) return null;
+      );
+      if (!response.ok) continue;
 
-  const data = (await response.json()) as {
-    candidates?: Array<{
-      content?: { parts?: Array<{ text?: string }> };
-    }>;
-  };
-  const parts = data.candidates?.[0]?.content?.parts ?? [];
-  const fullText = parts
-    .map((p) => p.text || '')
-    .join('\n')
-    .trim();
-  return fullText || null;
+      const data = (await response.json()) as {
+        candidates?: Array<{
+          content?: { parts?: Array<{ text?: string }> };
+        }>;
+      };
+      const parts = data.candidates?.[0]?.content?.parts ?? [];
+      const fullText = parts
+        .map((p) => p.text || '')
+        .join('\n')
+        .trim();
+      if (fullText) return fullText;
+    } catch {
+      continue;
+    }
+  }
+  return null;
 }
 
 function fallbackAnalyze(rawInput: string, existingOpen: QueueItem[]): IntakeAnalysis {
@@ -251,7 +259,8 @@ function fallbackSuggestTitle(currentTitle: string, notesText: string): string |
     .map((l) => l.replace(/^[-•*\d.)\s]+/, '').trim())
     .find((l) => l.length >= 10);
   if (!firstLine) return null;
-  const candidate = toConciseHeadline(firstLine.split(/[.!?]/)[0] || firstLine, null);
+  const firstSentence = firstLine.split(/(?<=[.!?])\s+/)[0] || firstLine;
+  const candidate = toConciseHeadline(firstSentence, null);
   if (!candidate || candidate.length < 8) return null;
   if (candidate.toLowerCase() === currentTitle.trim().toLowerCase()) return null;
   if (similarity(candidate, currentTitle) >= 0.72) return null;
