@@ -1,9 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
-  CheckCircle2,
   ExternalLink,
-  Layers,
   Loader2,
   Moon,
   Plus,
@@ -12,7 +10,6 @@ import {
   Sun,
   Users,
   X,
-  Zap,
 } from 'lucide-react';
 import { navigateSpa } from '../../lib/adminAuth';
 import {
@@ -106,13 +103,6 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
       ? items
       : items.filter((item) => item.workspaceSlug === selectedWorkspace);
   }, [items, selectedWorkspace]);
-
-  const metrics = useMemo(() => {
-    const building = workspaceScopedItems.filter((i) => i.status === 'building').length;
-    const queued = workspaceScopedItems.filter((i) => i.status === 'later').length;
-    const shipped = workspaceScopedItems.filter((i) => i.status === 'done').length;
-    return { building, queued, shipped };
-  }, [workspaceScopedItems]);
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -420,39 +410,6 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
         <PullToRefreshIndicator state={pull} />
 
         <main className="mx-auto max-w-3xl space-y-6 px-6 py-7">
-          {/* Quiet Liquid Glass Summary Strip */}
-          <div className="liquid-glass-group grid grid-cols-3 divide-x rounded-[22px]"
-            style={{ borderColor: 'var(--glass-border-outer)' }}
-          >
-            {[
-              { label: 'Building Now', value: metrics.building, Icon: Zap, iconColor: '#10B981' },
-              { label: 'Up Next', value: metrics.queued, Icon: Layers, iconColor: 'var(--text-secondary)' },
-              { label: 'Shipped', value: metrics.shipped, Icon: CheckCircle2, iconColor: '#10B981' },
-            ].map((stat) => (
-              <div
-                key={stat.label}
-                className="px-5 py-4"
-                style={{ borderColor: 'var(--glass-divider)' }}
-              >
-                <div className="flex items-center gap-1.5">
-                  <stat.Icon size={13} strokeWidth={2.2} style={{ color: stat.iconColor }} />
-                  <span
-                    className="text-[12px] font-medium"
-                    style={{ color: 'var(--text-secondary)' }}
-                  >
-                    {stat.label}
-                  </span>
-                </div>
-                <div
-                  className="mt-1 text-[26px] font-semibold leading-none tabular-nums tracking-[-0.03em]"
-                  style={{ color: 'var(--text-primary)' }}
-                >
-                  {stat.value}
-                </div>
-              </div>
-            ))}
-          </div>
-
           {/* Workspace Filter, Search & Status Toggle */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
