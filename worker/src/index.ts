@@ -5,6 +5,7 @@ import type {
   ItemCategory,
   ItemStatus,
   NoteAuthor,
+  NoteReaction,
   QueueItem,
   ScopeStatus,
   TaskNote,
@@ -61,6 +62,7 @@ interface NoteRow {
   author_name: string;
   body: string;
   image_url: string | null;
+  reactions_json?: string | null;
   created_at: string;
 }
 
@@ -149,6 +151,20 @@ function mapWorkspace(row: WorkspaceRow): Workspace {
   };
 }
 
+function parseReactions(raw?: string | null): NoteReaction[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (r): r is NoteReaction =>
+        Boolean(r && typeof r.emoji === 'string' && (r.author === 'client' || r.author === 'builder')),
+    );
+  } catch {
+    return [];
+  }
+}
+
 function mapNote(row: NoteRow): TaskNote {
   return {
     id: row.id,
@@ -156,6 +172,7 @@ function mapNote(row: NoteRow): TaskNote {
     authorName: row.author_name,
     body: row.body,
     imageUrl: row.image_url,
+    reactions: parseReactions(row.reactions_json),
     createdAt: row.created_at,
   };
 }
@@ -1040,6 +1057,52 @@ export default {
         }
         const updated = await listQueueFromDb(env.DB, workspaceSlug);
         return jsonResponse({ items: updated.items }, 200, origin);
+      }
+
+      // POST /api/items/:id/notes/:noteId/reactions (Toggle emoji reaction on a note)
+      const noteReactionMatch = url.pathname.match(
+        /^\/api\/items\/([^/]+)\/notes\/([^/]+)\/reactions$/,
+      );
+      if (noteReactionMatch && request.method === 'POST') {
+        const itemId = decodeURIComponent(noteReactionMatch[1]);
+        const noteId = decodeURIComponent(noteReactionMatch[2]);
+        const body = (await request.json()) as {
+          emoji?: string;
+          author?: NoteAuthor;
+        };
+        const emoji = (body.emoji || '').trim();
+        const author: NoteAuthor = body.author === 'builder' ? 'builder' : 'client';
+        if (!emoji) {
+          return jsonResponse({ error: 'emoji is required' }, 400, origin);
+        }
+
+        const existingNote = await env.DB
+          .prepare('SELECT * FROM task_notes WHERE id = ? AND item_id = ?')
+          .bind(noteId, itemId)
+          .first<NoteRow>();
+        if (!existingNote) {
+          return jsonResponse({ error: 'Note not found' }, 404, origin);
+        }
+
+        const current = parseReactions(existingNote.reactions_json);
+        const idx = current.findIndex((r) => r.emoji === emoji && r.author === author);
+        const next =
+          idx >= 0
+            ? [...current.slice(0, idx), ...current.slice(idx + 1)]
+            : [...current, { emoji, author }];
+
+        await env.DB
+          .prepare('UPDATE task_notes SET reactions_json = ? WHERE id = ? AND item_id = ?')
+          .bind(JSON.stringify(next), noteId, itemId)
+          .run();
+
+        await env.DB
+          .prepare('UPDATE items SET updated_at = ? WHERE id = ?')
+          .bind(new Date().toISOString(), itemId)
+          .run();
+
+        const updated = await getItemById(env.DB, itemId);
+        return jsonResponse({ item: updated }, 200, origin);
       }
 
       // DELETE /api/items/:id/notes/:noteId (Delete a conversation note)

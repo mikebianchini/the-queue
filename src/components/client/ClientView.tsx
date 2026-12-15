@@ -10,6 +10,7 @@ import {
   removeNoteImage,
   reorderQueueItems,
   submitIntake,
+  toggleNoteReaction,
 } from '../../lib/api';
 import type { ThemeMode } from '../../lib/useTheme';
 import { usePullToRefresh } from '../../lib/usePullToRefresh';
@@ -176,6 +177,39 @@ export const ClientView: React.FC<ClientViewProps> = ({
       showToast('Removed image');
     } catch {
       showToast('Could not remove image');
+    }
+  };
+
+  const handleToggleNoteReaction = async (
+    itemId: string,
+    noteId: string,
+    emoji: string,
+  ) => {
+    setItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== itemId) return item;
+        return {
+          ...item,
+          notes: (item.notes ?? []).map((n) => {
+            if (n.id !== noteId) return n;
+            const current = n.reactions ?? [];
+            const idx = current.findIndex(
+              (r) => r.emoji === emoji && r.author === 'client',
+            );
+            const next =
+              idx >= 0
+                ? [...current.slice(0, idx), ...current.slice(idx + 1)]
+                : [...current, { emoji, author: 'client' as const }];
+            return { ...n, reactions: next };
+          }),
+        };
+      }),
+    );
+    try {
+      const updated = await toggleNoteReaction(itemId, noteId, emoji, 'client');
+      setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+    } catch {
+      await loadData();
     }
   };
 
@@ -353,6 +387,7 @@ export const ClientView: React.FC<ClientViewProps> = ({
             onDeleteNote={handleDeleteNote}
             onRemoveNoteImage={handleRemoveNoteImage}
             onRemoveScreenshot={handleRemoveScreenshot}
+            onToggleNoteReaction={handleToggleNoteReaction}
             onDeleteItem={handleDeleteItem}
           />
         </aside>
@@ -374,6 +409,7 @@ export const ClientView: React.FC<ClientViewProps> = ({
         onDeleteNote={handleDeleteNote}
         onRemoveNoteImage={handleRemoveNoteImage}
         onRemoveScreenshot={handleRemoveScreenshot}
+        onToggleNoteReaction={handleToggleNoteReaction}
         onDeleteItem={handleDeleteItem}
       />
     </div>

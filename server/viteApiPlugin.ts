@@ -13,6 +13,7 @@ import {
   getQueue,
   reorderItems,
   resetStore,
+  toggleNoteReactionInItem,
   updateItem,
   updateNoteInItem,
   updateWorkspace,
@@ -181,6 +182,22 @@ export function queueApiPlugin(): Plugin {
             }
             const items = reorderItems(workspaceSlug, body.orderedIds);
             return sendJson(res, 200, { items });
+          }
+
+          // POST /api/items/:id/notes/:noteId/reactions
+          const noteReactionMatch = url.pathname.match(
+            /^\/api\/items\/([^/]+)\/notes\/([^/]+)\/reactions$/,
+          );
+          if (noteReactionMatch && req.method === 'POST') {
+            const itemId = decodeURIComponent(noteReactionMatch[1]);
+            const noteId = decodeURIComponent(noteReactionMatch[2]);
+            const body = await readJsonBody<{ emoji?: string; author?: NoteAuthor }>(req);
+            const emoji = (body.emoji || '').trim();
+            const author: NoteAuthor = body.author === 'builder' ? 'builder' : 'client';
+            if (!emoji) return sendJson(res, 400, { error: 'emoji is required' });
+            const updated = toggleNoteReactionInItem(itemId, noteId, emoji, author);
+            if (!updated) return sendJson(res, 404, { error: 'Item not found' });
+            return sendJson(res, 200, { item: updated });
           }
 
           // DELETE /api/items/:id/notes/:noteId

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUp, Camera, Loader2, MessageSquare, Trash2, X } from 'lucide-react';
 import { ItemIconBadge } from '../../lib/itemIcon';
+import { NoteReactionBadges, NoteReactionPicker } from '../NoteReactions';
 import type { QueueItem } from '../../types/queue';
 
 interface ItemDetailSheetProps {
@@ -13,6 +14,7 @@ interface ItemDetailSheetProps {
   onDeleteNote: (itemId: string, noteId: string) => Promise<void>;
   onRemoveNoteImage: (itemId: string, noteId: string) => Promise<void>;
   onRemoveScreenshot: (itemId: string) => Promise<void>;
+  onToggleNoteReaction: (itemId: string, noteId: string, emoji: string) => Promise<void>;
   onDeleteItem: (itemId: string) => Promise<void>;
 }
 
@@ -38,6 +40,7 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
   onDeleteNote,
   onRemoveNoteImage,
   onRemoveScreenshot,
+  onToggleNoteReaction,
   onDeleteItem,
 }) => {
   const [replyText, setReplyText] = useState('');
@@ -418,6 +421,12 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
                     )}
                     {note.body && <p className="whitespace-pre-wrap">{note.body}</p>}
                   </div>
+                  <NoteReactionBadges
+                    reactions={note.reactions}
+                    currentAuthor="client"
+                    align={isClient ? 'right' : 'left'}
+                    onToggle={(emoji) => onToggleNoteReaction(item.id, note.id, emoji)}
+                  />
                   <div className="mt-1 flex items-center gap-2 px-1">
                     <span
                       className="text-[11px]"
@@ -425,6 +434,12 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
                     >
                       {note.authorName} · {formatRelativeTime(note.createdAt)}
                     </span>
+                    <NoteReactionPicker
+                      reactions={note.reactions}
+                      currentAuthor="client"
+                      align={isClient ? 'right' : 'left'}
+                      onToggle={(emoji) => onToggleNoteReaction(item.id, note.id, emoji)}
+                    />
                     {confirmDeleteNoteId === note.id ? (
                       <button
                         type="button"

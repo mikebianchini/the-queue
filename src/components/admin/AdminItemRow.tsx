@@ -19,6 +19,7 @@ import {
 import { dispatchToAgentApi } from '../../lib/api';
 import { buildAgentLaunchCommand, buildClaudeCodePrompt } from '../../lib/promptBuilder';
 import { ItemIconBadge } from '../../lib/itemIcon';
+import { NoteReactionBadges, NoteReactionPicker } from '../NoteReactions';
 import type {
   DispatchAgent,
   ItemStatus,
@@ -40,6 +41,7 @@ interface AdminItemRowProps {
   ) => Promise<void>;
   onDeleteNote: (itemId: string, noteId: string) => Promise<void>;
   onRemoveNoteImage: (itemId: string, noteId: string) => Promise<void>;
+  onToggleNoteReaction: (itemId: string, noteId: string, emoji: string) => Promise<void>;
 }
 
 const STATUS_OPTIONS: { value: ItemStatus; label: string }[] = [
@@ -63,6 +65,7 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
   onAddBuilderNote,
   onDeleteNote,
   onRemoveNoteImage,
+  onToggleNoteReaction,
 }) => {
   const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
   const [showPushMenu, setShowPushMenu] = useState(false);
@@ -654,6 +657,12 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
                     )}
                     {note.body && <p className="whitespace-pre-wrap">{note.body}</p>}
                   </div>
+                  <NoteReactionBadges
+                    reactions={note.reactions}
+                    currentAuthor="builder"
+                    align={isBuilder ? 'right' : 'left'}
+                    onToggle={(emoji) => onToggleNoteReaction(item.id, note.id, emoji)}
+                  />
                   <div className="mt-1 flex items-center gap-2 px-1">
                     <span
                       className="text-[10px]"
@@ -661,6 +670,12 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
                     >
                       {note.authorName}
                     </span>
+                    <NoteReactionPicker
+                      reactions={note.reactions}
+                      currentAuthor="builder"
+                      align={isBuilder ? 'right' : 'left'}
+                      onToggle={(emoji) => onToggleNoteReaction(item.id, note.id, emoji)}
+                    />
                     {confirmDeleteNoteId === note.id ? (
                       <button
                         type="button"

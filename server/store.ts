@@ -280,6 +280,37 @@ export function updateNoteInItem(
   return updated;
 }
 
+export function toggleNoteReactionInItem(
+  itemId: string,
+  noteId: string,
+  emoji: string,
+  author: NoteAuthor,
+): QueueItem | null {
+  const data = loadStore();
+  const idx = data.items.findIndex((item) => item.id === itemId);
+  if (idx === -1) return null;
+  const existing = data.items[idx];
+  const nextNotes = (existing.notes ?? []).map((n) => {
+    if (n.id !== noteId) return n;
+    const current = n.reactions ?? [];
+    const rIdx = current.findIndex((r) => r.emoji === emoji && r.author === author);
+    const next =
+      rIdx >= 0
+        ? [...current.slice(0, rIdx), ...current.slice(rIdx + 1)]
+        : [...current, { emoji, author }];
+    return { ...n, reactions: next };
+  });
+
+  const updated: QueueItem = {
+    ...existing,
+    notes: nextNotes,
+    updatedAt: new Date().toISOString(),
+  };
+  data.items[idx] = updated;
+  persistStore(data);
+  return updated;
+}
+
 export function reorderItems(workspaceSlug: string, orderedIds: string[]): QueueItem[] {
   const data = loadStore();
   const orderMap = new Map<string, number>();

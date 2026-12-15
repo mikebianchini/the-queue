@@ -6,12 +6,18 @@ export type ScopeStatus = 'included' | 'needs_quote' | 'approved';
 
 export type NoteAuthor = 'client' | 'builder';
 
+export interface NoteReaction {
+  emoji: string;
+  author: NoteAuthor;
+}
+
 export interface TaskNote {
   id: string;
   author: NoteAuthor;
   authorName: string;
   body: string;
   imageUrl?: string | null;
+  reactions?: NoteReaction[];
   createdAt: string;
 }
 
