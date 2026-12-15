@@ -348,6 +348,103 @@ export default {
     }
 
     try {
+      // Dynamic PWA manifest so /admin and /?w=<slug> each install to their exact start_url
+      if (url.pathname === '/manifest.json' && request.method === 'GET') {
+        const isAdmin = url.searchParams.get('mode') === 'admin';
+        const wsSlug = url.searchParams.get('w')?.trim().toLowerCase();
+
+        let name = 'The Queue';
+        let shortName = 'The Queue';
+        let startUrl = '/';
+
+        if (isAdmin) {
+          name = 'The Queue Admin';
+          shortName = 'Queue Admin';
+          startUrl = '/admin';
+        } else if (wsSlug) {
+          startUrl = `/?w=${encodeURIComponent(wsSlug)}`;
+          const wsRow = await env.DB
+            .prepare('SELECT name FROM workspaces WHERE slug = ?')
+            .bind(wsSlug)
+            .first<{ name: string }>()
+            .catch(() => null);
+          if (wsRow?.name) {
+            name = `${wsRow.name} · The Queue`;
+            shortName = wsRow.name.slice(0, 12);
+          }
+        }
+
+        const manifest = {
+          name,
+          short_name: shortName,
+          description: 'Ultra-minimal client feedback and project queue.',
+          start_url: startUrl,
+          scope: '/',
+          display: 'standalone',
+          background_color: '#E6EBF2',
+          theme_color: '#E6EBF2',
+          orientation: 'portrait-primary',
+          icons: [
+            {
+              src: '/icons/icon-192.svg',
+              sizes: '192x192',
+              type: 'image/svg+xml',
+              purpose: 'any maskable',
+            },
+            {
+              src: '/icons/icon-512.svg',
+              sizes: '512x512',
+              type: 'image/svg+xml',
+              purpose: 'any maskable',
+            },
+          ],
+        };
+
+        return new Response(JSON.stringify(manifest, null, 2), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/manifest+json; charset=utf-8',
+            'Cache-Control': 'no-cache',
+          },
+        });
+      }
+
+      // Inject route-specific manifest href into index.html for /admin and /?w=<slug>
+      if (
+        request.method === 'GET' &&
+        (url.pathname === '/' || url.pathname === '/admin' || url.pathname === '/admin/') &&
+        env.ASSETS
+      ) {
+        const assetRes = await env.ASSETS.fetch(new Request(new URL('/index.html', url.origin), request));
+        let html = await assetRes.text();
+        const isAdmin = url.pathname.startsWith('/admin');
+        const wsSlug = url.searchParams.get('w')?.trim().toLowerCase();
+
+        const manifestHref = isAdmin
+          ? '/manifest.json?mode=admin'
+          : wsSlug
+            ? `/manifest.json?w=${encodeURIComponent(wsSlug)}`
+            : '/manifest.json';
+
+        html = html.replace('href="./manifest.json"', `href="${manifestHref}"`);
+        if (isAdmin) {
+          html = html
+            .replace('<title>The Queue</title>', '<title>The Queue Admin</title>')
+            .replace(
+              'content="The Queue" />',
+              'content="Queue Admin" />',
+            );
+        }
+
+        return new Response(html, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-cache',
+          },
+        });
+      }
+
       // Health check
       if (url.pathname === '/api/health') {
         return jsonResponse({ ok: true, service: 'the-queue' }, 200, origin);
