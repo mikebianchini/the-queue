@@ -213,42 +213,45 @@ export const QueueCard: React.FC<QueueCardProps> = ({
   }
 
   // Up Next / Queued: Native iOS rich row with swipe-left Reply & Delete actions
+  const showSwipeTray = swipeX < -2 || isSwiping;
+
   return (
     <div className="relative overflow-hidden">
-      {/* Revealed Native Swipe Actions behind row */}
-      <div
-        className="absolute inset-y-0 right-0 flex items-stretch"
-        style={{ width: `${SWIPE_ACTION_WIDTH}px` }}
-        aria-hidden={swipeX === 0}
-      >
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            setSwipeX(0);
-            onOpen(item, true);
-          }}
-          className="flex flex-1 cursor-pointer flex-col items-center justify-center gap-1 bg-sky-500 text-[11px] font-semibold text-white active:opacity-85"
+      {/* Revealed Native Swipe Actions behind row — mounted only while swiping/open so they never bleed through glass */}
+      {showSwipeTray && (
+        <div
+          className="absolute inset-y-0 right-0 z-0 flex items-stretch"
+          style={{ width: `${SWIPE_ACTION_WIDTH}px` }}
         >
-          <MessageCircle size={16} strokeWidth={2.1} />
-          <span>Reply</span>
-        </button>
-
-        {onDelete && (
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
               setSwipeX(0);
-              onDelete(item);
+              onOpen(item, true);
             }}
-            className="flex flex-1 cursor-pointer flex-col items-center justify-center gap-1 bg-rose-500 text-[11px] font-semibold text-white active:opacity-85"
+            className="flex flex-1 cursor-pointer flex-col items-center justify-center gap-1 bg-sky-500 text-[11px] font-semibold text-white active:opacity-85"
           >
-            <Trash2 size={16} strokeWidth={2.1} />
-            <span>Delete</span>
+            <MessageCircle size={16} strokeWidth={2.1} />
+            <span>Reply</span>
           </button>
-        )}
-      </div>
+
+          {onDelete && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSwipeX(0);
+                onDelete(item);
+              }}
+              className="flex flex-1 cursor-pointer flex-col items-center justify-center gap-1 bg-rose-500 text-[11px] font-semibold text-white active:opacity-85"
+            >
+              <Trash2 size={16} strokeWidth={2.1} />
+              <span>Delete</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Foreground Draggable + Swipeable Row */}
       <div
@@ -271,14 +274,14 @@ export const QueueCard: React.FC<QueueCardProps> = ({
             onOpen(item);
           }
         }}
-        className={`liquid-glass-row group relative flex w-full cursor-pointer select-none items-start justify-between gap-2.5 py-3.5 pl-2 pr-4 text-left ${
+        className={`liquid-glass-row group relative z-10 flex w-full cursor-pointer select-none items-start justify-between gap-2.5 py-3.5 pl-2 pr-4 text-left ${
           isDragging ? 'rounded-[16px]' : 'active:scale-[0.994]'
         }`}
         style={{
           backgroundColor: isDragging
             ? 'var(--glass-surface-strong)'
-            : swipeX !== 0
-              ? 'var(--glass-surface-strong)'
+            : showSwipeTray
+              ? 'var(--glass-sheet)'
               : 'transparent',
           boxShadow: isDragging ? 'var(--glass-pill-shadow)' : undefined,
           transform: `translate3d(${swipeX}px, 0, 0)`,
