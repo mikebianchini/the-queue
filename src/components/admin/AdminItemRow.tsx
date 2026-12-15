@@ -240,7 +240,11 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
   };
 
   return (
-    <article className="liquid-glass-card rounded-[22px] p-5">
+    <article
+      // Each glass card is its own stacking context (backdrop-filter), so lift the
+      // whole card while its Push menu is open or the next card paints over the menu.
+      className={`liquid-glass-card relative rounded-[22px] p-5 ${showPushMenu ? 'z-40' : 'z-0'}`}
+    >
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         {/* Left: Metadata + Title + Description */}
         <div className="min-w-0 flex-1 space-y-1.5">
