@@ -175,12 +175,12 @@ export const QueueCard: React.FC<QueueCardProps> = ({
               {item.title}
             </div>
 
-            {item.description && (
+            {(item.notesText?.trim() || item.description) && (
               <p
                 className="mt-1 line-clamp-2 text-[13px] leading-relaxed"
                 style={{ color: 'var(--text-secondary)' }}
               >
-                {item.description}
+                {item.notesText?.trim() || item.description}
               </p>
             )}
           </div>
@@ -328,12 +328,12 @@ export const QueueCard: React.FC<QueueCardProps> = ({
               {item.title}
             </div>
 
-            {item.description && (
+            {(item.notesText?.trim() || item.description) && (
               <p
                 className="mt-0.5 line-clamp-1 text-[13px] leading-snug"
                 style={{ color: 'var(--text-secondary)' }}
               >
-                {item.description}
+                {item.notesText?.trim() || item.description}
               </p>
             )}
 
