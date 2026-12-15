@@ -1015,17 +1015,104 @@ export default {
         return jsonResponse(payload, 200, origin);
       }
 
-      // POST /api/items (Smart Intake)
+      // POST /api/items (Direct New Task OR Smart AI Intake)
       if (url.pathname === '/api/items' && request.method === 'POST') {
         const body = (await request.json()) as {
+          direct?: boolean;
           workspaceSlug?: string;
+          title?: string;
+          description?: string;
+          notesText?: string | null;
+          notesImages?: string[];
+          status?: ItemStatus;
+          category?: ItemCategory;
           rawInput?: string;
           screenshotUrl?: string | null;
         };
         const workspaceSlug = (body.workspaceSlug || 'gfuchselite').trim().toLowerCase();
+
+        // Direct Admin New Task creation (no AI split)
+        if (body.direct && body.title?.trim()) {
+          const title = body.title.trim();
+          const description = (body.description || '').trim();
+          const notesText = body.notesText?.trim() || null;
+          const notesImages = Array.isArray(body.notesImages)
+            ? body.notesImages.filter((u): u is string => typeof u === 'string' && u.length > 0)
+            : [];
+          const allowedStatuses: ItemStatus[] = ['later', 'building', 'on_hold', 'future', 'done'];
+          const status: ItemStatus =
+            body.status && allowedStatuses.includes(body.status) ? body.status : 'later';
+          const allowedCategories: ItemCategory[] = ['bug', 'tweak', 'feature'];
+          const category: ItemCategory =
+            body.category && allowedCategories.includes(body.category)
+              ? body.category
+              : 'feature';
+
+          const existing = await listQueueFromDb(env.DB, workspaceSlug);
+          const minOrder = existing.items.reduce(
+            (min, i) => Math.min(min, i.sortOrder ?? 0),
+            0,
+          );
+          const now = new Date().toISOString();
+          const item: QueueItem = {
+            id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            workspaceSlug,
+            title,
+            description,
+            rawInput: notesText || description || title,
+            status,
+            starred: false,
+            sortOrder: minOrder - 1,
+            category,
+            scopeStatus: 'included',
+            quoteAmount: null,
+            screenshotUrl: body.screenshotUrl ?? null,
+            screenshotReactions: [],
+            notesText,
+            notesImages,
+            notes: [],
+            createdAt: now,
+            updatedAt: now,
+            completedAt: status === 'done' ? now : null,
+          };
+
+          await env.DB
+            .prepare(
+              `INSERT INTO items
+                (id, workspace_slug, title, description, raw_input, status, starred, sort_order, category, scope_status, quote_amount, screenshot_url, notes_text, notes_images_json, created_at, updated_at, completed_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            )
+            .bind(
+              item.id,
+              item.workspaceSlug,
+              item.title,
+              item.description,
+              item.rawInput,
+              item.status,
+              0,
+              item.sortOrder,
+              item.category,
+              item.scopeStatus,
+              item.quoteAmount,
+              item.screenshotUrl,
+              item.notesText ?? null,
+              JSON.stringify(item.notesImages ?? []),
+              item.createdAt,
+              item.updatedAt,
+              item.completedAt,
+            )
+            .run();
+
+          return jsonResponse(
+            { created: [item], skippedDuplicates: 0, mode: 'direct' },
+            201,
+            origin,
+          );
+        }
+
         const rawInput = (body.rawInput || '').trim();
         if (!rawInput) {
-          return jsonResponse({ error: 'rawInput is required' }, 400, origin);
+          return jsonResponse({ error: 'rawInput or title is required' }, 400, origin);
         }
 
         const existing = await listQueueFromDb(env.DB, workspaceSlug);

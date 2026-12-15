@@ -1,4 +1,4 @@
-export type ItemStatus = 'later' | 'building' | 'done';
+export type ItemStatus = 'later' | 'building' | 'on_hold' | 'future' | 'done';
 
 export type ItemCategory = 'bug' | 'tweak' | 'feature';
 

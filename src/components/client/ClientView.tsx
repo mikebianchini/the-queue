@@ -99,6 +99,14 @@ export const ClientView: React.FC<ClientViewProps> = ({
         .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)),
     [items],
   );
+  const onHold = useMemo(
+    () => items.filter((item) => item.status === 'on_hold'),
+    [items],
+  );
+  const future = useMemo(
+    () => items.filter((item) => item.status === 'future'),
+    [items],
+  );
   const done = useMemo(
     () => items.filter((item) => item.status === 'done'),
     [items],
@@ -113,8 +121,8 @@ export const ClientView: React.FC<ClientViewProps> = ({
   const duoActiveItem = useMemo(() => {
     if (selectedItem) return selectedItem;
     if (activeTab === 'done') return done[0] ?? null;
-    return buildingNow[0] ?? upNext[0] ?? done[0] ?? null;
-  }, [selectedItem, activeTab, buildingNow, upNext, done]);
+    return buildingNow[0] ?? upNext[0] ?? onHold[0] ?? future[0] ?? done[0] ?? null;
+  }, [selectedItem, activeTab, buildingNow, upNext, onHold, future, done]);
 
   const handleReorder = async (orderedIds: string[]) => {
     const orderMap = new Map<string, number>();
@@ -290,7 +298,11 @@ export const ClientView: React.FC<ClientViewProps> = ({
     }
   };
 
-  const hasOpenItems = buildingNow.length > 0 || upNext.length > 0;
+  const hasOpenItems =
+    buildingNow.length > 0 ||
+    upNext.length > 0 ||
+    onHold.length > 0 ||
+    future.length > 0;
 
   return (
     <div className="liquid-canvas w-full">
@@ -333,12 +345,31 @@ export const ClientView: React.FC<ClientViewProps> = ({
                   <QueueSection
                     label="Up Next"
                     mode="queued"
+                    statusIcon="later"
                     items={upNext}
                     selectedItemId={duoActiveItem?.id ?? null}
                     onOpen={handleOpenItem}
                     onDelete={(item) => void handleDeleteItem(item.id)}
                     onReorder={handleReorder}
                     showSubmittingShimmer={isSubmitting}
+                  />
+                  <QueueSection
+                    label="On Hold"
+                    mode="queued"
+                    statusIcon="on_hold"
+                    items={onHold}
+                    selectedItemId={duoActiveItem?.id ?? null}
+                    onOpen={handleOpenItem}
+                    onDelete={(item) => void handleDeleteItem(item.id)}
+                  />
+                  <QueueSection
+                    label="Future"
+                    mode="queued"
+                    statusIcon="future"
+                    items={future}
+                    selectedItemId={duoActiveItem?.id ?? null}
+                    onOpen={handleOpenItem}
+                    onDelete={(item) => void handleDeleteItem(item.id)}
                   />
                 </div>
               ) : (

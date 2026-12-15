@@ -114,18 +114,61 @@ export function queueApiPlugin(): Plugin {
             return sendJson(res, 200, getQueue(workspace));
           }
 
-          // POST /api/items (Smart AI Intake)
+          // POST /api/items (Direct New Task OR Smart AI Intake)
           if (req.method === 'POST' && url.pathname === '/api/items') {
             const body = await readJsonBody<{
+              direct?: boolean;
               workspaceSlug?: string;
+              title?: string;
+              description?: string;
+              notesText?: string | null;
+              notesImages?: string[];
+              status?: QueueItem['status'];
+              category?: QueueItem['category'];
               rawInput?: string;
               screenshotUrl?: string | null;
             }>(req);
 
             const workspaceSlug = (body.workspaceSlug || 'gfuchselite').trim().toLowerCase();
+
+            if (body.direct && body.title?.trim()) {
+              ensureWorkspace(workspaceSlug);
+              const existing = getQueue(workspaceSlug).items;
+              const minOrder = existing.reduce((min, i) => Math.min(min, i.sortOrder ?? 0), 0);
+              const now = new Date().toISOString();
+              const title = body.title.trim();
+              const description = (body.description || '').trim();
+              const notesText = body.notesText?.trim() || null;
+              const notesImages = Array.isArray(body.notesImages) ? body.notesImages : [];
+              const status = body.status ?? 'later';
+              const item: QueueItem = {
+                id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                workspaceSlug,
+                title,
+                description,
+                rawInput: notesText || description || title,
+                status,
+                starred: false,
+                sortOrder: minOrder - 1,
+                category: body.category ?? 'feature',
+                scopeStatus: 'included',
+                quoteAmount: null,
+                screenshotUrl: body.screenshotUrl ?? null,
+                screenshotReactions: [],
+                notesText,
+                notesImages,
+                notes: [],
+                createdAt: now,
+                updatedAt: now,
+                completedAt: status === 'done' ? now : null,
+              };
+              addItems([item]);
+              return sendJson(res, 201, { created: [item], skippedDuplicates: 0, mode: 'direct' });
+            }
+
             const rawInput = (body.rawInput || '').trim();
             if (!rawInput) {
-              return sendJson(res, 400, { error: 'rawInput is required' });
+              return sendJson(res, 400, { error: 'rawInput or title is required' });
             }
 
             ensureWorkspace(workspaceSlug);

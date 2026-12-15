@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ListOrdered, Zap } from 'lucide-react';
-import type { QueueItem } from '../../types/queue';
+import { STATUS_META } from '../../lib/taskMeta';
+import type { ItemStatus, QueueItem } from '../../types/queue';
+import { StatusIcon } from '../TaskMetaIcons';
 import { QueueCard } from './QueueCard';
 
 interface QueueSectionProps {
   label: string;
   mode: 'building' | 'queued';
+  statusIcon?: ItemStatus;
   items: QueueItem[];
   selectedItemId?: string | null;
   onOpen: (item: QueueItem, focusReply?: boolean) => void;
@@ -17,6 +19,7 @@ interface QueueSectionProps {
 export const QueueSection: React.FC<QueueSectionProps> = ({
   label,
   mode,
+  statusIcon,
   items,
   selectedItemId = null,
   onOpen,
@@ -148,11 +151,13 @@ export const QueueSection: React.FC<QueueSectionProps> = ({
     <section className="space-y-2.5">
       <div className="flex items-center justify-between px-1.5">
         <div className="flex items-center gap-1.5">
-          {isBuilding ? (
-            <Zap size={12} strokeWidth={2.2} style={{ color: '#10B981' }} />
-          ) : (
-            <ListOrdered size={12} strokeWidth={2.2} style={{ color: 'var(--text-tertiary)' }} />
-          )}
+          <span
+            className={
+              STATUS_META[statusIcon ?? (isBuilding ? 'building' : 'later')].textClass
+            }
+          >
+            <StatusIcon status={statusIcon ?? (isBuilding ? 'building' : 'later')} size={12} />
+          </span>
           <h2
             className="text-[11px] font-semibold uppercase tracking-[0.07em]"
             style={{ color: 'var(--text-tertiary)' }}

@@ -9,24 +9,24 @@ export interface McpHandlers {
 const QUEUE_MCP_TOOLS = [
   {
     name: 'list_queue',
-    description: 'List client workspaces and tasks in The Queue. Filter optionally by workspaceSlug (e.g. "gfuchselite") and status ("later", "building", or "done").',
+    description: 'List client workspaces and tasks in The Queue. Filter optionally by workspaceSlug (e.g. "gfuchselite") and status ("later", "building", "on_hold", "future", or "done").',
     inputSchema: {
       type: 'object',
       properties: {
         workspaceSlug: { type: 'string', description: 'Client workspace slug (e.g. gfuchselite).' },
-        status: { type: 'string', enum: ['later', 'building', 'done'] },
+        status: { type: 'string', enum: ['later', 'building', 'on_hold', 'future', 'done'] },
       },
     },
   },
   {
     name: 'update_item_status',
-    description: 'Move a task between "later" (Up Next), "building" (Building Now), and "done" (Shipped).',
+    description: 'Move a task between "later" (Up Next), "building" (Building Now), "on_hold" (On Hold), "future" (Future), and "done" (Shipped).',
     inputSchema: {
       type: 'object',
       required: ['id', 'status'],
       properties: {
         id: { type: 'string', description: 'The Queue item ID.' },
-        status: { type: 'string', enum: ['later', 'building', 'done'] },
+        status: { type: 'string', enum: ['later', 'building', 'on_hold', 'future', 'done'] },
       },
     },
   },

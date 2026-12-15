@@ -3,6 +3,7 @@ import {
   ArrowUp,
   Camera,
   Check,
+  ChevronDown,
   Copy,
   Download,
   ExternalLink,
@@ -18,13 +19,14 @@ import { dispatchToAgentApi } from '../../lib/api';
 import { downloadImage } from '../../lib/downloadImage';
 import { buildClaudeCodePrompt } from '../../lib/promptBuilder';
 import { ItemIconBadge } from '../../lib/itemIcon';
+import { ALL_STATUS_ORDER, STATUS_META } from '../../lib/taskMeta';
+import { CATEGORY_META, CategoryIcon, StatusIcon } from '../TaskMetaIcons';
 import {
   NoteReactionBadges,
   NoteReactionPicker,
   QuickReactionBar,
 } from '../NoteReactions';
 import type {
-  ItemStatus,
   QueueItem,
   UpdateItemPatch,
   Workspace,
@@ -46,18 +48,6 @@ interface AdminItemRowProps {
   onToggleNoteReaction: (itemId: string, noteId: string, emoji: string) => Promise<void>;
   onToggleScreenshotReaction: (itemId: string, emoji: string) => Promise<void>;
 }
-
-const STATUS_OPTIONS: { value: ItemStatus; label: string }[] = [
-  { value: 'later', label: 'Up Next' },
-  { value: 'building', label: 'Building' },
-  { value: 'done', label: 'Done' },
-];
-
-const CATEGORY_LABELS: Record<QueueItem['category'], string> = {
-  bug: 'Bug',
-  tweak: 'Tweak',
-  feature: 'Feature',
-};
 
 export const AdminItemRow: React.FC<AdminItemRowProps> = ({
   item,
@@ -89,6 +79,19 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
   } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [statusMenuOpen, setStatusMenuOpen] = useState(false);
+  const statusMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!statusMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (statusMenuRef.current && !statusMenuRef.current.contains(e.target as Node)) {
+        setStatusMenuOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [statusMenuOpen]);
   const [replyText, setReplyText] = useState('');
   const [replyImage, setReplyImage] = useState<string | null>(null);
   const [isReplying, setIsReplying] = useState(false);
@@ -229,9 +232,15 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
     }
   };
 
+  const currentStatusMeta = STATUS_META[item.status] ?? STATUS_META.later;
+
   return (
-    <article className="liquid-glass-card rounded-[22px] px-5 py-4">
-      {/* Main Row: Icon + Title/Description on Left, Compact Status on Right */}
+    <article
+      className={`liquid-glass-card rounded-[22px] px-5 py-4 ${
+        statusMenuOpen ? 'relative z-20' : ''
+      }`}
+    >
+      {/* Main Row: Icon + Title/Description on Left, Scannable Status Pill on Right */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <button
           type="button"
@@ -240,20 +249,12 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
         >
           <ItemIconBadge item={item} size="md" />
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              {item.status === 'building' && (
-                <span
-                  className="inline-block h-2 w-2 shrink-0 rounded-full bg-emerald-500"
-                  title="Building Now"
-                />
-              )}
-              <h3
-                className="text-[15.5px] font-semibold leading-snug tracking-[-0.015em]"
-                style={{ color: 'var(--text-primary)' }}
-              >
-                {item.title}
-              </h3>
-            </div>
+            <h3
+              className="text-[15.5px] font-semibold leading-snug tracking-[-0.015em]"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              {item.title}
+            </h3>
             {item.description && (
               <p
                 className={`mt-0.5 text-[13.5px] leading-relaxed ${expanded ? '' : 'line-clamp-2'}`}
@@ -265,26 +266,56 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
           </div>
         </button>
 
-        {/* Compact Status Segmented Control */}
-        <div className="liquid-glass-well inline-flex shrink-0 self-start rounded-full p-[3px]">
-          {STATUS_OPTIONS.map((opt) => {
-            const active = item.status === opt.value;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => void onUpdate(item.id, { status: opt.value })}
-                className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold transition-all ${
-                  active ? 'liquid-glass-thumb' : ''
-                }`}
-                style={{
-                  color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
-                }}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
+        {/* Scannable Icon Status Pill + Popover */}
+        <div ref={statusMenuRef} className="relative shrink-0 self-start">
+          <button
+            type="button"
+            onClick={() => setStatusMenuOpen((v) => !v)}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold transition-transform active:scale-95 ${currentStatusMeta.pillClass}`}
+            title="Change task status"
+          >
+            <StatusIcon status={item.status} size={13} />
+            <span>{currentStatusMeta.label}</span>
+            <ChevronDown size={12} strokeWidth={2.3} className="opacity-70" />
+          </button>
+
+          {statusMenuOpen && (
+            <div
+              className="liquid-glass-pill animate-row-in absolute right-0 top-10 z-30 w-40 space-y-0.5 rounded-[16px] p-1.5 shadow-xl"
+              style={{
+                backgroundColor: 'var(--glass-surface-strong)',
+                border: '1px solid var(--border-hairline)',
+              }}
+            >
+              {ALL_STATUS_ORDER.map((statusKey) => {
+                const meta = STATUS_META[statusKey];
+                const active = item.status === statusKey;
+                return (
+                  <button
+                    key={statusKey}
+                    type="button"
+                    onClick={() => {
+                      setStatusMenuOpen(false);
+                      void onUpdate(item.id, { status: statusKey });
+                    }}
+                    className="liquid-glass-row flex w-full cursor-pointer items-center justify-between rounded-[11px] px-2.5 py-1.5 text-[12px] font-semibold"
+                    style={{
+                      backgroundColor: active ? 'var(--glass-subtle)' : undefined,
+                      color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
+                    }}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <span className={meta.textClass}>
+                        <StatusIcon status={statusKey} size={13} />
+                      </span>
+                      <span>{meta.label}</span>
+                    </span>
+                    {active && <Check size={12} strokeWidth={2.5} />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 
@@ -307,7 +338,12 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
             </>
           )}
 
-          <span>{CATEGORY_LABELS[item.category]}</span>
+          <span
+            className={`inline-flex items-center gap-1 font-medium ${CATEGORY_META[item.category].textClass}`}
+          >
+            <CategoryIcon category={item.category} size={11.5} />
+            <span>{CATEGORY_META[item.category].label}</span>
+          </span>
 
           {item.screenshotUrl && (
             <>

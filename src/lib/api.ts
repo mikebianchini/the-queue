@@ -113,6 +113,60 @@ export async function submitIntake(params: {
   }
 }
 
+export async function createTaskApi(params: {
+  workspaceSlug: string;
+  title: string;
+  description?: string;
+  notesText?: string | null;
+  notesImages?: string[];
+  status: QueueItem['status'];
+  category: QueueItem['category'];
+}): Promise<QueueItem> {
+  try {
+    const res = await fetch(`${API_BASE}/api/items`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        direct: true,
+        ...params,
+      }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as { created: QueueItem[] };
+    return data.created[0];
+  } catch {
+    const local = readLocalFallback();
+    const now = new Date().toISOString();
+    const minOrder = local.items
+      .filter((i) => i.workspaceSlug === params.workspaceSlug)
+      .reduce((min, i) => Math.min(min, i.sortOrder ?? 0), 0);
+    const item: QueueItem = {
+      id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      workspaceSlug: params.workspaceSlug,
+      title: params.title.trim(),
+      description: (params.description || '').trim(),
+      rawInput: params.notesText?.trim() || params.description?.trim() || params.title.trim(),
+      status: params.status,
+      starred: false,
+      sortOrder: minOrder - 1,
+      category: params.category,
+      scopeStatus: 'included',
+      quoteAmount: null,
+      screenshotUrl: null,
+      screenshotReactions: [],
+      notesText: params.notesText?.trim() || null,
+      notesImages: params.notesImages ?? [],
+      notes: [],
+      createdAt: now,
+      updatedAt: now,
+      completedAt: params.status === 'done' ? now : null,
+    };
+    local.items = [item, ...local.items];
+    writeLocalFallback(local);
+    return item;
+  }
+}
+
 export async function patchItem(id: string, patch: UpdateItemPatch): Promise<QueueItem> {
   try {
     const res = await fetch(`${API_BASE}/api/items/${encodeURIComponent(id)}`, {

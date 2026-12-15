@@ -14,7 +14,7 @@ export interface ClientMcpHandlers {
   addBuilderNote: (id: string, body: string) => Promise<QueueItem | null>;
 }
 
-const STATUSES: ItemStatus[] = ['later', 'building', 'done'];
+const STATUSES: ItemStatus[] = ['later', 'building', 'on_hold', 'future', 'done'];
 const SUPPORTED_PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 /** Worker secret holding a client's MCP link key, e.g. QUEUE_MCP_KEY_GFUCHSELITE */

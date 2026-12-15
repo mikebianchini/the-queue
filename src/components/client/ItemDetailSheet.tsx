@@ -2,11 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUp, Camera, Download, FileText, Loader2, MessageSquare, Trash2, X } from 'lucide-react';
 import { downloadImage } from '../../lib/downloadImage';
 import { ItemIconBadge } from '../../lib/itemIcon';
+import { STATUS_META } from '../../lib/taskMeta';
 import {
   NoteReactionBadges,
   NoteReactionPicker,
   QuickReactionBar,
 } from '../NoteReactions';
+import { StatusIcon } from '../TaskMetaIcons';
 import type { QueueItem } from '../../types/queue';
 
 interface ItemDetailSheetProps {
@@ -129,12 +131,8 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
     return null;
   }
 
-  const statusLabel =
-    item.status === 'building'
-      ? 'Building Now'
-      : item.status === 'done'
-        ? 'Shipped'
-        : 'Up Next';
+  const statusMeta = STATUS_META[item.status] ?? STATUS_META.later;
+  const statusLabel = statusMeta.sectionLabel;
 
   const notes = item.notes ?? [];
   const canSend = (replyText.trim().length > 0 || replyImage !== null) && !isSending;
@@ -203,21 +201,12 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
         )}
 
           <div className="mb-2.5 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              {item.status === 'building' && (
-                <span
-                  className="inline-block h-2 w-2 rounded-full"
-                  style={{
-                    backgroundColor: '#10B981',
-                    boxShadow: '0 0 8px rgba(16, 185, 129, 0.6)',
-                  }}
-                />
-              )}
+            <div className="flex items-center gap-1.5">
+              <span className={statusMeta.textClass}>
+                <StatusIcon status={item.status} size={12} />
+              </span>
               <span
-                className="text-[11px] font-semibold uppercase tracking-[0.07em]"
-                style={{
-                  color: item.status === 'building' ? '#10B981' : 'var(--text-tertiary)',
-                }}
+                className={`text-[11px] font-semibold uppercase tracking-[0.07em] ${statusMeta.textClass}`}
               >
                 {statusLabel}
               </span>
