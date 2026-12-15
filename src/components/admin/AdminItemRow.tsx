@@ -398,17 +398,17 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
                 </button>
               </div>
             )}
-            {(notesDraft.trim() || item.description) && (
+            {item.description && (
               <button
                 type="button"
                 onClick={() => setExpanded((v) => !v)}
                 className="block w-full cursor-pointer text-left"
               >
                 <p
-                  className={`mt-0.5 whitespace-pre-line text-[13.5px] leading-relaxed ${expanded ? '' : 'line-clamp-2'}`}
+                  className={`mt-0.5 text-[13.5px] leading-relaxed ${expanded ? '' : 'line-clamp-2'}`}
                   style={{ color: 'var(--text-secondary)' }}
                 >
-                  {notesDraft.trim() || item.description}
+                  {item.description}
                 </p>
               </button>
             )}

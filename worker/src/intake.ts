@@ -373,3 +373,104 @@ export async function generateTitleFromTaskInput(
     fallbackTitle.toLowerCase() !== cleanInput.toLowerCase() ? cleanInput : '';
   return { title: fallbackTitle, description };
 }
+
+function fallbackSummarizeDescription(params: {
+  title: string;
+  rawInput: string;
+  notesText?: string | null;
+  comments: Array<{ authorName: string; author: string; body: string }>;
+}): string {
+  const cleanLine = (s: string) =>
+    s
+      .split(/\n+/)
+      .map((l) => l.replace(/^[-•*\d.)\s]+/, '').trim())
+      .filter(Boolean)
+      .join(' · ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const parts: string[] = [];
+  if (params.notesText?.trim()) {
+    parts.push(cleanLine(params.notesText));
+  } else if (
+    params.rawInput.trim() &&
+    params.rawInput.trim().toLowerCase() !== params.title.trim().toLowerCase()
+  ) {
+    parts.push(cleanLine(params.rawInput));
+  }
+
+  const textComments = params.comments.filter((c) => c.body.trim().length > 0);
+  if (textComments.length > 0) {
+    const latest = textComments[textComments.length - 1];
+    const latestClean = cleanLine(latest.body);
+    if (!parts.some((p) => p.toLowerCase().includes(latestClean.toLowerCase().slice(0, 24)))) {
+      parts.push(`${latest.authorName}: ${latestClean}`);
+    }
+  }
+
+  const combined = parts.join(' — ').trim();
+  if (!combined) return '';
+  if (combined.length <= 160) return combined;
+  return `${combined.slice(0, 157).replace(/\s+\S*$/, '')}…`;
+}
+
+/**
+ * Generates a brief, concise 1-sentence summary of a task's notes and conversation comments.
+ */
+export async function summarizeTaskDescription(
+  params: {
+    title: string;
+    rawInput: string;
+    notesText?: string | null;
+    comments: Array<{ authorName: string; author: string; body: string }>;
+  },
+  apiKey?: string,
+): Promise<string> {
+  const hasNotes = Boolean(params.notesText?.trim());
+  const textComments = params.comments.filter((c) => c.body.trim().length > 0);
+  if (!hasNotes && textComments.length === 0) {
+    return fallbackSummarizeDescription(params);
+  }
+
+  const trimmedKey = apiKey?.trim();
+  if (!trimmedKey) {
+    return fallbackSummarizeDescription(params);
+  }
+
+  try {
+    const commentsBlock = textComments
+      .map((c) => `- ${c.authorName} (${c.author}): ${c.body.trim()}`)
+      .join('\n');
+
+    const prompt = [
+      'You are summarizing a task card for a sleek, minimalist project queue app.',
+      'Write a single brief, concise summary (1 sentence, max 140 characters) synthesizing the task notes and comments below.',
+      'Rules:',
+      '1. Focus on the latest agreed plan, key requirements, or current status.',
+      '2. Do not repeat the task title verbatim if unnecessary; add useful context.',
+      '3. No markdown, no bullet points, no quotes.',
+      '4. Return ONLY valid JSON: {"description": "..."}',
+      '',
+      `TASK TITLE: ${params.title}`,
+      params.rawInput.trim() ? `ORIGINAL REQUEST: ${params.rawInput.trim()}` : '',
+      hasNotes ? `TASK NOTES:\n${params.notesText!.trim()}` : '',
+      commentsBlock ? `COMMENTS:\n${commentsBlock}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const fullText = await callGeminiJson(prompt, trimmedKey);
+    const jsonMatch = fullText?.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      const parsed = JSON.parse(jsonMatch[0]) as { description?: string };
+      const summary = parsed.description?.trim();
+      if (summary) {
+        return summary.slice(0, 180);
+      }
+    }
+  } catch {
+    // fall through to clean local summary
+  }
+
+  return fallbackSummarizeDescription(params);
+}

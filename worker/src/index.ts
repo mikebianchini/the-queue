@@ -18,6 +18,7 @@ import {
   analyzeWorkerIntake,
   generateTitleFromTaskInput,
   suggestUpdatedTitle,
+  summarizeTaskDescription,
 } from './intake';
 import { handleMcpRequest } from './mcp';
 import { handleClientMcpRequest, keysMatch, mcpKeySecretName } from './clientMcp';
@@ -358,6 +359,7 @@ async function patchItemInDb(
   db: D1Database,
   id: string,
   patch: UpdateItemPatch,
+  geminiApiKey?: string,
 ): Promise<QueueItem | null> {
   const existing = await getItemById(db, id);
   if (!existing) return null;
@@ -375,6 +377,20 @@ async function patchItemInDb(
     patch.notesText !== undefined ? patch.notesText : (existing.notesText ?? null);
   const nextNotesImages =
     patch.notesImages !== undefined ? patch.notesImages : (existing.notesImages ?? []);
+  const nextTitle = patch.title ?? existing.title;
+
+  let nextDescription = patch.description ?? existing.description;
+  if (patch.notesText !== undefined && patch.description === undefined) {
+    nextDescription = await summarizeTaskDescription(
+      {
+        title: nextTitle,
+        rawInput: existing.rawInput,
+        notesText: nextNotesText,
+        comments: existing.notes ?? [],
+      },
+      geminiApiKey,
+    );
+  }
 
   await db
     .prepare(
@@ -391,8 +407,8 @@ async function patchItemInDb(
       patch.screenshotUrl !== undefined ? patch.screenshotUrl : existing.screenshotUrl,
       nextNotesText,
       JSON.stringify(nextNotesImages),
-      patch.title ?? existing.title,
-      patch.description ?? existing.description,
+      nextTitle,
+      nextDescription,
       completedAt,
       now,
       id,
@@ -400,6 +416,29 @@ async function patchItemInDb(
     .run();
 
   return getItemById(db, id);
+}
+
+async function refreshItemDescriptionFromNotesAndComments(
+  db: D1Database,
+  itemId: string,
+  geminiApiKey?: string,
+): Promise<QueueItem | null> {
+  const existing = await getItemById(db, itemId);
+  if (!existing) return null;
+  const nextDescription = await summarizeTaskDescription(
+    {
+      title: existing.title,
+      rawInput: existing.rawInput,
+      notesText: existing.notesText,
+      comments: existing.notes ?? [],
+    },
+    geminiApiKey,
+  );
+  await db
+    .prepare('UPDATE items SET description = ?, updated_at = ? WHERE id = ?')
+    .bind(nextDescription, new Date().toISOString(), itemId)
+    .run();
+  return getItemById(db, itemId);
 }
 
 async function addNoteInDb(
@@ -1066,7 +1105,19 @@ export default {
             env.GEMINI_API_KEY,
           );
           const title = generated.title;
-          const description = (body.description || '').trim() || generated.description;
+          const description =
+            (body.description || '').trim() ||
+            (notesText
+              ? await summarizeTaskDescription(
+                  {
+                    title,
+                    rawInput: rawTitleInput,
+                    notesText,
+                    comments: [],
+                  },
+                  env.GEMINI_API_KEY,
+                )
+              : generated.description);
           const notesImages = Array.isArray(body.notesImages)
             ? body.notesImages.filter((u): u is string => typeof u === 'string' && u.length > 0)
             : [];
@@ -1334,11 +1385,11 @@ export default {
           .prepare('DELETE FROM task_notes WHERE id = ? AND item_id = ?')
           .bind(noteId, itemId)
           .run();
-        await env.DB
-          .prepare('UPDATE items SET updated_at = ? WHERE id = ?')
-          .bind(new Date().toISOString(), itemId)
-          .run();
-        const updated = await getItemById(env.DB, itemId);
+        const updated = await refreshItemDescriptionFromNotesAndComments(
+          env.DB,
+          itemId,
+          env.GEMINI_API_KEY,
+        );
         if (!updated) {
           return jsonResponse({ error: 'Item not found' }, 404, origin);
         }
@@ -1411,7 +1462,16 @@ export default {
         if (!result) {
           return jsonResponse({ error: 'Item not found' }, 404, origin);
         }
-        return jsonResponse(result, 201, origin);
+        const refreshed = await refreshItemDescriptionFromNotesAndComments(
+          env.DB,
+          id,
+          env.GEMINI_API_KEY,
+        );
+        return jsonResponse(
+          { item: refreshed ?? result.item, note: result.note },
+          201,
+          origin,
+        );
       }
 
       // PATCH /api/items/:id
@@ -1419,7 +1479,7 @@ export default {
       if (itemMatch && request.method === 'PATCH') {
         const id = decodeURIComponent(itemMatch[1]);
         const patch = (await request.json()) as UpdateItemPatch;
-        const updated = await patchItemInDb(env.DB, id, patch);
+        const updated = await patchItemInDb(env.DB, id, patch, env.GEMINI_API_KEY);
         if (!updated) {
           return jsonResponse({ error: 'Item not found' }, 404, origin);
         }
