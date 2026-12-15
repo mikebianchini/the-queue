@@ -142,12 +142,17 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
       void onUpdate(item.id, { status: 'building' });
     }
 
+    // Append ?q=... so Claude pre-fills the prompt box when supported (clipboard remains a fallback)
+    const separator = projectUrl.includes('?') ? '&' : '?';
+    const prefillPrompt = fullPrompt.slice(0, 1800);
+    const launchUrl = `${projectUrl}${separator}q=${encodeURIComponent(prefillPrompt)}`;
+
     setDispatchResult({
-      message: 'Prompt copied — paste into your Claude Project thread',
-      url: projectUrl,
+      message: 'Opening Claude Project (prompt also copied to clipboard)',
+      url: launchUrl,
     });
 
-    window.open(projectUrl, '_blank', 'noopener,noreferrer');
+    window.open(launchUrl, '_blank', 'noopener,noreferrer');
   };
 
   const handlePushToAgent = async (agent: DispatchAgent) => {
