@@ -11,6 +11,7 @@ import {
   Loader2,
   MessageCircle,
   Send,
+  Sparkles,
   Terminal,
   Trash2,
   X,
@@ -178,11 +179,26 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
         prompt: fullPrompt,
       });
 
-      if (item.status !== 'building') {
+      const failed = res.dispatch?.status === 'failed';
+      if (item.status !== 'building' && !failed) {
         await onUpdate(item.id, { status: 'building' });
       }
 
-      if (agent === 'claude_cloud') {
+      if (agent === 'claude_project') {
+        if (res.dispatch?.externalUrl) {
+          setDispatchResult({
+            message: `Sent to ${workspace?.name ?? 'client'} Claude project`,
+            url: res.dispatch.externalUrl,
+          });
+        } else if (failed) {
+          setDispatchResult({
+            message: res.dispatch?.error || 'Could not reach the Claude project',
+            isError: true,
+          });
+        } else {
+          setDispatchResult({ message: 'Sent to Claude project' });
+        }
+      } else if (agent === 'claude_cloud') {
         if (res.dispatch?.externalUrl) {
           setDispatchResult({
             message: 'Sent to Claude Cloud',
@@ -377,6 +393,21 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
                   >
                     {workspace?.githubRepo || workspace?.repoPath || workspace?.name || 'Target Project'}
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => void handlePushToAgent('claude_project')}
+                    className="liquid-glass-row flex w-full cursor-pointer items-start gap-2.5 rounded-[12px] px-3 py-2 text-left"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    <Sparkles size={14} className="mt-0.5 shrink-0 text-orange-500" />
+                    <div>
+                      <div className="text-[12px] font-semibold">Send to Claude Project</div>
+                      <div className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>
+                        Starts a thread in this client&apos;s project · no copy/paste
+                      </div>
+                    </div>
+                  </button>
 
                   <button
                     type="button"

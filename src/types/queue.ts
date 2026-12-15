@@ -24,6 +24,7 @@ export interface Workspace {
   repoPath?: string;
   githubRepo?: string;
   claudeProjectUrl?: string;
+  claudeFireUrl?: string;
 }
 
 export interface UpsertWorkspaceInput {
@@ -35,9 +36,10 @@ export interface UpsertWorkspaceInput {
   repoPath?: string | null;
   githubRepo?: string | null;
   claudeProjectUrl?: string | null;
+  claudeFireUrl?: string | null;
 }
 
-export type DispatchAgent = 'claude_cloud' | 'claude_local' | 'antigravity';
+export type DispatchAgent = 'claude_cloud' | 'claude_local' | 'antigravity' | 'claude_project';
 
 export type DispatchStatus = 'pending' | 'dispatched' | 'completed' | 'failed';
 

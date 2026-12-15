@@ -52,6 +52,7 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
   const [repoPath, setRepoPath] = useState('');
   const [githubRepo, setGithubRepo] = useState('');
   const [claudeProjectUrl, setClaudeProjectUrl] = useState('');
+  const [claudeFireUrl, setClaudeFireUrl] = useState('');
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmDeleteSlug, setConfirmDeleteSlug] = useState<string | null>(null);
@@ -90,6 +91,7 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
     setRepoPath(ws.repoPath ?? '');
     setGithubRepo(ws.githubRepo ?? '');
     setClaudeProjectUrl(ws.claudeProjectUrl ?? '');
+    setClaudeFireUrl(ws.claudeFireUrl ?? '');
     setLogoUrl(ws.logoUrl ?? null);
   };
 
@@ -119,6 +121,7 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
         repoPath: repoPath.trim() || null,
         githubRepo: githubRepo.trim() || null,
         claudeProjectUrl: claudeProjectUrl.trim() || null,
+        claudeFireUrl: claudeFireUrl.trim() || null,
         logoUrl,
       };
       if (editingSlug) {
@@ -432,6 +435,34 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
                     border: '1px solid var(--border-hairline)',
                   }}
                 />
+              </div>
+
+              {/* Claude scheduled task Fire URL (API trigger) */}
+              <div className="space-y-1">
+                <label
+                  className="text-[12px] font-semibold"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  Claude Fire URL
+                </label>
+                <input
+                  type="url"
+                  value={claudeFireUrl}
+                  onChange={(e) => setClaudeFireUrl(e.target.value)}
+                  placeholder="https://api.anthropic.com/v1/claude_code/routines/.../fire"
+                  className="w-full rounded-[14px] px-3.5 py-2.5 text-[13px] outline-none"
+                  style={{
+                    backgroundColor: 'var(--glass-subtle)',
+                    color: 'var(--text-primary)',
+                    border: '1px solid var(--border-hairline)',
+                  }}
+                />
+                <p className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>
+                  Token goes in a Worker secret: CLAUDE_FIRE_TOKEN_
+                  {(editingSlug ?? (slug.trim() || slugify(name)) ?? '')
+                    .toUpperCase()
+                    .replace(/[^A-Z0-9]+/g, '_') || 'SLUG'}
+                </p>
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
