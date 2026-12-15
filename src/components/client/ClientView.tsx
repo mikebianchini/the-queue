@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Moon, Sun } from 'lucide-react';
+import { Moon, SlidersHorizontal, Sun } from 'lucide-react';
 import { addTaskNote, fetchQueue, removeItem, reorderQueueItems, submitIntake } from '../../lib/api';
 import type { ThemeMode } from '../../lib/useTheme';
 import { usePullToRefresh } from '../../lib/usePullToRefresh';
@@ -257,8 +257,8 @@ export const ClientView: React.FC<ClientViewProps> = ({
               />
             )}
 
-            {/* Quiet Appearance Switcher at the bottom of the list */}
-            <div className="mt-10 flex justify-center">
+            {/* Quiet Footer Controls: Appearance + Builder Admin switch */}
+            <div className="mt-10 flex items-center justify-center gap-2">
               <button
                 type="button"
                 onClick={onToggleTheme}
@@ -277,6 +277,20 @@ export const ClientView: React.FC<ClientViewProps> = ({
                   </>
                 )}
               </button>
+
+              <a
+                href="/admin"
+                onClick={(e) => {
+                  e.preventDefault();
+                  window.history.pushState({}, '', '/admin');
+                  window.dispatchEvent(new PopStateEvent('popstate'));
+                }}
+                className="liquid-glass-card inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-medium opacity-75 transition-opacity hover:opacity-100 active:scale-95"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                <SlidersHorizontal size={12} strokeWidth={2} />
+                <span>Admin</span>
+              </a>
             </div>
           </main>
 
