@@ -394,3 +394,67 @@ body {
   );
   animation: shimmerSweep 1.3s ease-in-out infinite;
 }
+
+/* iPhone Duo / Foldable Dual-Screen & Wide Split-View Support */
+.duo-shell {
+  display: block;
+}
+
+.duo-detail-pane {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .duo-shell {
+    display: grid;
+    grid-template-columns: minmax(360px, 430px) 1fr;
+    min-height: 100dvh;
+    max-width: 1180px;
+    margin-inline: auto;
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+
+  .duo-list-pane {
+    position: relative;
+    border-right: 1px solid var(--border-hairline);
+    min-height: 100dvh;
+  }
+
+  .duo-detail-pane {
+    display: flex;
+    flex-direction: column;
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    overflow: hidden;
+  }
+}
+
+/* Hardware dual-screen / foldable hinge awareness (CSS Viewport Segments) */
+@media (horizontal-viewport-segments: 2) {
+  .duo-shell {
+    display: grid;
+    grid-template-columns:
+      env(viewport-segment-width 0 0)
+      calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0))
+      env(viewport-segment-width 1 0);
+    max-width: none;
+    margin-inline: 0;
+  }
+
+  .duo-list-pane {
+    grid-column: 1;
+    border-right: none;
+  }
+
+  .duo-detail-pane {
+    grid-column: 3;
+    display: flex;
+    flex-direction: column;
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    overflow: hidden;
+  }
+}

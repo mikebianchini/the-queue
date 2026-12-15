@@ -6,6 +6,7 @@ import type { QueueItem } from '../../types/queue';
 interface ItemDetailSheetProps {
   item: QueueItem | null;
   workspaceName: string;
+  variant?: 'sheet' | 'pane';
   autoFocusReply?: boolean;
   onClose: () => void;
   onAddNote: (itemId: string, body: string, imageUrl: string | null) => Promise<void>;
@@ -27,6 +28,7 @@ function formatRelativeTime(iso: string): string {
 export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
   item,
   workspaceName,
+  variant = 'sheet',
   autoFocusReply = false,
   onClose,
   onAddNote,
@@ -70,7 +72,38 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
     }
   }, [item?.id, item?.notes?.length]);
 
-  if (!item) return null;
+  if (!item) {
+    if (variant === 'pane') {
+      return (
+        <div className="flex h-full flex-col items-center justify-center px-8 text-center">
+          <div className="liquid-glass-card max-w-xs rounded-[24px] px-6 py-7">
+            <div
+              className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl"
+              style={{
+                backgroundColor: 'var(--glass-subtle)',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              <MessageSquare size={20} strokeWidth={1.8} />
+            </div>
+            <p
+              className="text-[15px] font-semibold tracking-[-0.015em]"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              Select a task
+            </p>
+            <p
+              className="mt-1 text-[13px] leading-relaxed"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              Tap any item on the left to view notes, screenshots, and reply in real time.
+            </p>
+          </div>
+        </div>
+      );
+    }
+    return null;
+  }
 
   const statusLabel =
     item.status === 'building'
@@ -110,29 +143,40 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
     }
   };
 
-  return (
+  const isPane = variant === 'pane';
+
+  const content = (
     <div
-      className="animate-fade-in fixed inset-0 z-50 flex items-end justify-center bg-black/38 backdrop-blur-[8px]"
-      onClick={onClose}
+      role={isPane ? 'region' : 'dialog'}
+      aria-modal={isPane ? undefined : true}
+      aria-label={item.title}
+      onClick={(e) => e.stopPropagation()}
+      className={
+        isPane
+          ? 'flex h-full w-full flex-col'
+          : 'liquid-glass-sheet animate-sheet-up flex max-h-[86dvh] w-full max-w-md flex-col rounded-t-[32px] pt-3'
+      }
+      style={
+        isPane
+          ? {
+              paddingTop: 'max(env(safe-area-inset-top), 18px)',
+            }
+          : undefined
+      }
     >
+      {/* Fixed Header */}
       <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={item.title}
-        onClick={(e) => e.stopPropagation()}
-        className="liquid-glass-sheet animate-sheet-up flex max-h-[86dvh] w-full max-w-md flex-col rounded-t-[32px] pt-3"
+        className="shrink-0 px-6 pb-4"
+        style={{ borderBottom: '1px solid var(--glass-divider)' }}
       >
-        {/* Fixed Header */}
-        <div
-          className="shrink-0 px-6 pb-4"
-          style={{ borderBottom: '1px solid var(--glass-divider)' }}
-        >
+        {!isPane && (
           <div className="mb-3.5 flex justify-center">
             <div
               className="h-1 w-9 rounded-full"
               style={{ backgroundColor: 'var(--border-hairline)' }}
             />
           </div>
+        )}
 
           <div className="mb-2.5 flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -185,18 +229,20 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
                 </button>
               )}
 
-              <button
-                type="button"
-                aria-label="Close"
-                onClick={onClose}
-                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-opacity hover:opacity-80"
-                style={{
-                  backgroundColor: 'var(--glass-subtle)',
-                  color: 'var(--text-secondary)',
-                }}
-              >
-                <X size={15} strokeWidth={2.2} />
-              </button>
+              {!isPane && (
+                <button
+                  type="button"
+                  aria-label="Close"
+                  onClick={onClose}
+                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-opacity hover:opacity-80"
+                  style={{
+                    backgroundColor: 'var(--glass-subtle)',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  <X size={15} strokeWidth={2.2} />
+                </button>
+              )}
             </div>
           </div>
 
@@ -417,7 +463,6 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
             </button>
           </form>
         </div>
-      </div>
 
       {/* Full-size Image Lightbox */}
       {lightboxImage && (
@@ -443,6 +488,19 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
           />
         </div>
       )}
+    </div>
+  );
+
+  if (isPane) {
+    return content;
+  }
+
+  return (
+    <div
+      className="animate-fade-in fixed inset-0 z-50 flex items-end justify-center bg-black/38 backdrop-blur-[8px] md:hidden"
+      onClick={onClose}
+    >
+      {content}
     </div>
   );
 };

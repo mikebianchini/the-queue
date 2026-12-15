@@ -85,6 +85,13 @@ export const ClientView: React.FC<ClientViewProps> = ({
     [items, selectedItemId],
   );
 
+  // For Duo / unfolded split-view, default right pane to the first active item if none chosen yet
+  const duoActiveItem = useMemo(() => {
+    if (selectedItem) return selectedItem;
+    if (activeTab === 'done') return done[0] ?? null;
+    return buildingNow[0] ?? upNext[0] ?? done[0] ?? null;
+  }, [selectedItem, activeTab, buildingNow, upNext, done]);
+
   const handleReorder = async (orderedIds: string[]) => {
     const orderMap = new Map<string, number>();
     orderedIds.forEach((id, idx) => orderMap.set(id, idx));
@@ -217,110 +224,133 @@ export const ClientView: React.FC<ClientViewProps> = ({
       onTouchMove={handleTouchMovePull}
       onTouchEnd={() => void handleTouchEndPull()}
     >
-      <ClientHeader
-        workspaceName={workspace?.name ?? 'GF Elite'}
-        workspaceLogoUrl={workspace?.logoUrl}
-        workspaceTitleFont={
-          workspace?.titleFont ??
-          (workspaceSlug === 'gfuchselite' ? 'Allo' : undefined)
-        }
-        activeTab={activeTab}
-        onTabChange={setActiveTab}
-      />
-
-      {/* Native Pull-to-Refresh Indicator */}
-      {(pullDistance > 6 || isRefreshing) && (
-        <div
-          className="flex items-center justify-center overflow-hidden transition-all duration-200"
-          style={{ height: `${isRefreshing ? 40 : Math.round(pullDistance)}px` }}
-        >
-          <div
-            className="liquid-glass-card inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            <Loader2
-              size={12}
-              className={isRefreshing ? 'animate-spin' : ''}
-              style={{
-                transform: isRefreshing ? undefined : `rotate(${pullDistance * 4}deg)`,
-              }}
-            />
-            <span>{isRefreshing ? 'Updating…' : pullDistance >= 52 ? 'Release to refresh' : 'Pull to refresh'}</span>
-          </div>
-        </div>
-      )}
-
-      <main className="mx-auto max-w-md px-5 pb-32 pt-4">
-        {isLoading ? (
-          <div className="space-y-3 pt-4">
-            {[1, 2, 3].map((n) => (
-              <div
-                key={n}
-                className="liquid-glass-card h-[56px] animate-pulse rounded-[20px]"
-              />
-            ))}
-          </div>
-        ) : activeTab === 'queue' ? (
-          hasOpenItems || isSubmitting ? (
-            <div className="space-y-7">
-              <QueueSection
-                label="Building Now"
-                mode="building"
-                items={buildingNow}
-                onOpen={handleOpenItem}
-              />
-              <QueueSection
-                label="Up Next"
-                mode="queued"
-                items={upNext}
-                onOpen={handleOpenItem}
-                onDelete={(item) => void handleDeleteItem(item.id)}
-                onReorder={handleReorder}
-                showSubmittingShimmer={isSubmitting}
-              />
-            </div>
-          ) : (
-            <div className="py-20 text-center">
-              <p className="text-[15px]" style={{ color: 'var(--text-tertiary)' }}>
-                Your queue is clear. Drop a note below anytime.
-              </p>
-            </div>
-          )
-        ) : (
-          <DoneList
-            items={done}
-            onOpen={(item) => setSelectedItemId(item.id)}
+      <div className="duo-shell">
+        {/* Left Pane (full screen when folded, left screen on iPhone Duo / unfolded) */}
+        <div className="duo-list-pane flex flex-col">
+          <ClientHeader
+            workspaceName={workspace?.name ?? 'GF Elite'}
+            workspaceLogoUrl={workspace?.logoUrl}
+            workspaceTitleFont={
+              workspace?.titleFont ??
+              (workspaceSlug === 'gfuchselite' ? 'Allo' : undefined)
+            }
+            activeTab={activeTab}
+            onTabChange={setActiveTab}
           />
-        )}
 
-        {/* Quiet Appearance Switcher at the bottom of the list */}
-        <div className="mt-10 flex justify-center">
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            className="liquid-glass-card inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-medium opacity-75 transition-opacity hover:opacity-100 active:scale-95"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            {theme === 'dark' ? (
-              <>
-                <Sun size={13} strokeWidth={2} />
-                <span>Light Mode</span>
-              </>
+          {/* Native Pull-to-Refresh Indicator */}
+          {(pullDistance > 6 || isRefreshing) && (
+            <div
+              className="flex items-center justify-center overflow-hidden transition-all duration-200"
+              style={{ height: `${isRefreshing ? 40 : Math.round(pullDistance)}px` }}
+            >
+              <div
+                className="liquid-glass-card inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                <Loader2
+                  size={12}
+                  className={isRefreshing ? 'animate-spin' : ''}
+                  style={{
+                    transform: isRefreshing ? undefined : `rotate(${pullDistance * 4}deg)`,
+                  }}
+                />
+                <span>{isRefreshing ? 'Updating…' : pullDistance >= 52 ? 'Release to refresh' : 'Pull to refresh'}</span>
+              </div>
+            </div>
+          )}
+
+          <main className="mx-auto w-full max-w-md flex-1 px-5 pb-32 pt-4 md:pb-10">
+            {isLoading ? (
+              <div className="space-y-3 pt-4">
+                {[1, 2, 3].map((n) => (
+                  <div
+                    key={n}
+                    className="liquid-glass-card h-[56px] animate-pulse rounded-[20px]"
+                  />
+                ))}
+              </div>
+            ) : activeTab === 'queue' ? (
+              hasOpenItems || isSubmitting ? (
+                <div className="space-y-7">
+                  <QueueSection
+                    label="Building Now"
+                    mode="building"
+                    items={buildingNow}
+                    onOpen={handleOpenItem}
+                  />
+                  <QueueSection
+                    label="Up Next"
+                    mode="queued"
+                    items={upNext}
+                    onOpen={handleOpenItem}
+                    onDelete={(item) => void handleDeleteItem(item.id)}
+                    onReorder={handleReorder}
+                    showSubmittingShimmer={isSubmitting}
+                  />
+                </div>
+              ) : (
+                <div className="py-20 text-center">
+                  <p className="text-[15px]" style={{ color: 'var(--text-tertiary)' }}>
+                    Your queue is clear. Drop a note below anytime.
+                  </p>
+                </div>
+              )
             ) : (
-              <>
-                <Moon size={13} strokeWidth={2} />
-                <span>Dark Mode</span>
-              </>
+              <DoneList
+                items={done}
+                onOpen={(item) => handleOpenItem(item)}
+              />
             )}
-          </button>
+
+            {/* Quiet Appearance Switcher at the bottom of the list */}
+            <div className="mt-10 flex justify-center">
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                className="liquid-glass-card inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-medium opacity-75 transition-opacity hover:opacity-100 active:scale-95"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                {theme === 'dark' ? (
+                  <>
+                    <Sun size={13} strokeWidth={2} />
+                    <span>Light Mode</span>
+                  </>
+                ) : (
+                  <>
+                    <Moon size={13} strokeWidth={2} />
+                    <span>Dark Mode</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </main>
+
+          <InputBar onSubmit={handleIntakeSubmit} isSubmitting={isSubmitting} />
         </div>
-      </main>
+
+        {/* Right Pane (visible on unfolded iPhone Duo / Foldable / iPad & Desktop) */}
+        <aside className="duo-detail-pane">
+          <ItemDetailSheet
+            variant="pane"
+            item={duoActiveItem}
+            workspaceName={workspace?.name ?? 'GF Elite'}
+            autoFocusReply={autoFocusReply}
+            onClose={() => {
+              setSelectedItemId(null);
+              setAutoFocusReply(false);
+            }}
+            onAddNote={handleAddNote}
+            onDeleteItem={handleDeleteItem}
+          />
+        </aside>
+      </div>
 
       <Toast message={toast} />
 
-      <InputBar onSubmit={handleIntakeSubmit} isSubmitting={isSubmitting} />
-
+      {/* Mobile / Folded Slide-Up Sheet */}
       <ItemDetailSheet
+        variant="sheet"
         item={selectedItem}
         workspaceName={workspace?.name ?? 'GF Elite'}
         autoFocusReply={autoFocusReply}

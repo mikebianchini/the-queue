@@ -383,7 +383,7 @@ export default {
           display: 'standalone',
           background_color: '#E6EBF2',
           theme_color: '#E6EBF2',
-          orientation: 'portrait-primary',
+          orientation: 'any',
           icons: [
             {
               src: '/icons/icon-192.svg',

@@ -56,7 +56,7 @@ export const InputBar: React.FC<InputBarProps> = ({ onSubmit, isSubmitting }) =>
 
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-30 pt-6"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-30 pt-6 md:sticky md:inset-x-auto"
       style={{
         paddingBottom: 'max(env(safe-area-inset-bottom), 16px)',
         backgroundImage: 'var(--glass-fade-bottom)',
