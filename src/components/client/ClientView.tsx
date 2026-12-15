@@ -1,7 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Moon, SlidersHorizontal, Sun } from 'lucide-react';
 import { isBuilderUnlocked, navigateSpa } from '../../lib/adminAuth';
-import { addTaskNote, fetchQueue, removeItem, reorderQueueItems, submitIntake } from '../../lib/api';
+import {
+  addTaskNote,
+  deleteTaskNote,
+  fetchQueue,
+  patchItem,
+  removeItem,
+  removeNoteImage,
+  reorderQueueItems,
+  submitIntake,
+} from '../../lib/api';
 import type { ThemeMode } from '../../lib/useTheme';
 import { usePullToRefresh } from '../../lib/usePullToRefresh';
 import { PullToRefreshIndicator } from '../PullToRefreshIndicator';
@@ -137,6 +146,36 @@ export const ClientView: React.FC<ClientViewProps> = ({
     } catch {
       void loadData();
       showToast('Could not delete task');
+    }
+  };
+
+  const handleDeleteNote = async (itemId: string, noteId: string) => {
+    try {
+      const updated = await deleteTaskNote(itemId, noteId);
+      setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+      showToast('Deleted note');
+    } catch {
+      showToast('Could not delete note');
+    }
+  };
+
+  const handleRemoveNoteImage = async (itemId: string, noteId: string) => {
+    try {
+      const updated = await removeNoteImage(itemId, noteId);
+      setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+      showToast('Removed image');
+    } catch {
+      showToast('Could not remove image');
+    }
+  };
+
+  const handleRemoveScreenshot = async (itemId: string) => {
+    try {
+      const updated = await patchItem(itemId, { screenshotUrl: null });
+      setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+      showToast('Removed image');
+    } catch {
+      showToast('Could not remove image');
     }
   };
 
@@ -311,6 +350,9 @@ export const ClientView: React.FC<ClientViewProps> = ({
               setAutoFocusReply(false);
             }}
             onAddNote={handleAddNote}
+            onDeleteNote={handleDeleteNote}
+            onRemoveNoteImage={handleRemoveNoteImage}
+            onRemoveScreenshot={handleRemoveScreenshot}
             onDeleteItem={handleDeleteItem}
           />
         </aside>
@@ -329,6 +371,9 @@ export const ClientView: React.FC<ClientViewProps> = ({
           setAutoFocusReply(false);
         }}
         onAddNote={handleAddNote}
+        onDeleteNote={handleDeleteNote}
+        onRemoveNoteImage={handleRemoveNoteImage}
+        onRemoveScreenshot={handleRemoveScreenshot}
         onDeleteItem={handleDeleteItem}
       />
     </div>

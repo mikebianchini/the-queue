@@ -17,10 +17,12 @@ import { navigateSpa } from '../../lib/adminAuth';
 import {
   addTaskNote,
   createWorkspaceApi,
+  deleteTaskNote,
   deleteWorkspaceApi,
   fetchQueue,
   patchItem,
   removeItem,
+  removeNoteImage,
   submitIntake,
   updateWorkspaceApi,
 } from '../../lib/api';
@@ -155,6 +157,20 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
     } catch {
       await loadAll();
     }
+  };
+
+  const handleDeleteNote = async (itemId: string, noteId: string) => {
+    const updated = await deleteTaskNote(itemId, noteId);
+    setItems((prev) =>
+      prev.map((item) => (item.id === updated.id ? updated : item)),
+    );
+  };
+
+  const handleRemoveNoteImage = async (itemId: string, noteId: string) => {
+    const updated = await removeNoteImage(itemId, noteId);
+    setItems((prev) =>
+      prev.map((item) => (item.id === updated.id ? updated : item)),
+    );
   };
 
   const handleAddBuilderNote = async (
@@ -540,6 +556,8 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
                         onUpdate={handleUpdate}
                         onDelete={handleDeleteItem}
                         onAddBuilderNote={handleAddBuilderNote}
+                        onDeleteNote={handleDeleteNote}
+                        onRemoveNoteImage={handleRemoveNoteImage}
                       />
                     ))}
                   </div>

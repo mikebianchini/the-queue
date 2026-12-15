@@ -294,6 +294,60 @@ export async function deleteWorkspaceApi(slug: string): Promise<void> {
   }
 }
 
+export async function deleteTaskNote(itemId: string, noteId: string): Promise<QueueItem> {
+  try {
+    const res = await fetch(
+      `${API_BASE}/api/items/${encodeURIComponent(itemId)}/notes/${encodeURIComponent(noteId)}`,
+      { method: 'DELETE' },
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as { item: QueueItem };
+    return data.item;
+  } catch {
+    const local = readLocalFallback();
+    const idx = local.items.findIndex((i) => i.id === itemId);
+    if (idx === -1) throw new Error('Item not found');
+    const updated: QueueItem = {
+      ...local.items[idx],
+      notes: (local.items[idx].notes ?? []).filter((n) => n.id !== noteId),
+      updatedAt: new Date().toISOString(),
+    };
+    local.items[idx] = updated;
+    writeLocalFallback(local);
+    return updated;
+  }
+}
+
+export async function removeNoteImage(itemId: string, noteId: string): Promise<QueueItem> {
+  try {
+    const res = await fetch(
+      `${API_BASE}/api/items/${encodeURIComponent(itemId)}/notes/${encodeURIComponent(noteId)}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageUrl: null }),
+      },
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as { item: QueueItem };
+    return data.item;
+  } catch {
+    const local = readLocalFallback();
+    const idx = local.items.findIndex((i) => i.id === itemId);
+    if (idx === -1) throw new Error('Item not found');
+    const updated: QueueItem = {
+      ...local.items[idx],
+      notes: (local.items[idx].notes ?? [])
+        .map((n) => (n.id === noteId ? { ...n, imageUrl: null } : n))
+        .filter((n) => Boolean(n.body || n.imageUrl)),
+      updatedAt: new Date().toISOString(),
+    };
+    local.items[idx] = updated;
+    writeLocalFallback(local);
+    return updated;
+  }
+}
+
 export async function dispatchToAgentApi(params: {
   itemId: string;
   agent: DispatchAgent;

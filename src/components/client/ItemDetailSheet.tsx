@@ -10,6 +10,9 @@ interface ItemDetailSheetProps {
   autoFocusReply?: boolean;
   onClose: () => void;
   onAddNote: (itemId: string, body: string, imageUrl: string | null) => Promise<void>;
+  onDeleteNote: (itemId: string, noteId: string) => Promise<void>;
+  onRemoveNoteImage: (itemId: string, noteId: string) => Promise<void>;
+  onRemoveScreenshot: (itemId: string) => Promise<void>;
   onDeleteItem: (itemId: string) => Promise<void>;
 }
 
@@ -32,13 +35,20 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
   autoFocusReply = false,
   onClose,
   onAddNote,
+  onDeleteNote,
+  onRemoveNoteImage,
+  onRemoveScreenshot,
   onDeleteItem,
 }) => {
   const [replyText, setReplyText] = useState('');
   const [replyImage, setReplyImage] = useState<string | null>(null);
-  const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<{
+    url: string;
+    onRemove?: () => Promise<void>;
+  } | null>(null);
   const [isSending, setIsSending] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmDeleteNoteId, setConfirmDeleteNoteId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const replyInputRef = useRef<HTMLInputElement>(null);
@@ -46,6 +56,7 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
 
   useEffect(() => {
     setConfirmDelete(false);
+    setConfirmDeleteNoteId(null);
     if (item && autoFocusReply) {
       window.setTimeout(() => replyInputRef.current?.focus(), 220);
     }
@@ -55,8 +66,8 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
     if (!item) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (lightboxImage) {
-          setLightboxImage(null);
+        if (lightbox) {
+          setLightbox(null);
         } else {
           onClose();
         }
@@ -64,7 +75,7 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [item, lightboxImage, onClose]);
+  }, [item, lightbox, onClose]);
 
   useEffect(() => {
     if (item) {
@@ -271,17 +282,36 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
         {/* Scrollable Conversation & Attachments */}
         <div className="flex-1 space-y-4 overflow-y-auto px-6 py-4">
           {item.screenshotUrl && (
-            <button
-              type="button"
-              onClick={() => setLightboxImage(item.screenshotUrl)}
-              className="block w-full cursor-pointer overflow-hidden rounded-[20px]"
-            >
-              <img
-                src={item.screenshotUrl}
-                alt="Attached screenshot"
-                className="max-h-56 w-full object-cover transition-transform duration-200 hover:scale-[1.01]"
-              />
-            </button>
+            <div className="group relative overflow-hidden rounded-[20px]">
+              <button
+                type="button"
+                onClick={() =>
+                  setLightbox({
+                    url: item.screenshotUrl!,
+                    onRemove: async () => {
+                      await onRemoveScreenshot(item.id);
+                      setLightbox(null);
+                    },
+                  })
+                }
+                className="block w-full cursor-zoom-in overflow-hidden rounded-[20px]"
+              >
+                <img
+                  src={item.screenshotUrl}
+                  alt="Attached screenshot"
+                  className="max-h-56 w-full object-cover transition-transform duration-200 group-hover:scale-[1.01]"
+                />
+              </button>
+              <button
+                type="button"
+                aria-label="Remove screenshot"
+                title="Remove image"
+                onClick={() => void onRemoveScreenshot(item.id)}
+                className="absolute right-2.5 top-2.5 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition-opacity hover:bg-rose-600"
+              >
+                <X size={14} strokeWidth={2.4} />
+              </button>
+            </div>
           )}
 
           {/* Conversational Thread */}
@@ -352,28 +382,73 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
                     }
                   >
                     {note.imageUrl && (
-                      <button
-                        type="button"
-                        onClick={() => setLightboxImage(note.imageUrl ?? null)}
-                        className={`block w-full cursor-pointer overflow-hidden rounded-[14px] ${
-                          note.body ? 'mb-2' : ''
-                        }`}
-                      >
-                        <img
-                          src={note.imageUrl}
-                          alt="Note attachment"
-                          className="max-h-52 w-full object-cover"
-                        />
-                      </button>
+                      <div className={`group/img relative overflow-hidden rounded-[14px] ${note.body ? 'mb-2' : ''}`}>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLightbox({
+                              url: note.imageUrl!,
+                              onRemove: async () => {
+                                await onRemoveNoteImage(item.id, note.id);
+                                setLightbox(null);
+                              },
+                            })
+                          }
+                          className="block w-full cursor-zoom-in overflow-hidden"
+                        >
+                          <img
+                            src={note.imageUrl}
+                            alt="Note attachment"
+                            className="max-h-52 w-full object-cover"
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Remove image from note"
+                          title="Remove image"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void onRemoveNoteImage(item.id, note.id);
+                          }}
+                          className="absolute right-1.5 top-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition-colors hover:bg-rose-600"
+                        >
+                          <X size={12} strokeWidth={2.4} />
+                        </button>
+                      </div>
                     )}
                     {note.body && <p className="whitespace-pre-wrap">{note.body}</p>}
                   </div>
-                  <span
-                    className="mt-1 px-1 text-[11px]"
-                    style={{ color: 'var(--text-tertiary)' }}
-                  >
-                    {note.authorName} · {formatRelativeTime(note.createdAt)}
-                  </span>
+                  <div className="mt-1 flex items-center gap-2 px-1">
+                    <span
+                      className="text-[11px]"
+                      style={{ color: 'var(--text-tertiary)' }}
+                    >
+                      {note.authorName} · {formatRelativeTime(note.createdAt)}
+                    </span>
+                    {confirmDeleteNoteId === note.id ? (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await onDeleteNote(item.id, note.id);
+                          setConfirmDeleteNoteId(null);
+                        }}
+                        className="cursor-pointer rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-semibold text-white"
+                      >
+                        Delete?
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-label="Delete note"
+                        title="Delete note"
+                        onClick={() => setConfirmDeleteNoteId(note.id)}
+                        className="cursor-pointer opacity-45 transition-opacity hover:text-rose-500 hover:opacity-100"
+                        style={{ color: 'var(--text-tertiary)' }}
+                      >
+                        <Trash2 size={11} strokeWidth={2} />
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -465,27 +540,41 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
         </div>
 
       {/* Full-size Image Lightbox */}
-      {lightboxImage && (
+      {lightbox && (
         <div
-          className="animate-fade-in fixed inset-0 z-[60] flex items-center justify-center bg-black/82 p-5 backdrop-blur-md"
+          className="animate-fade-in fixed inset-0 z-[60] flex flex-col items-center justify-center gap-4 bg-black/86 p-5 backdrop-blur-md"
           onClick={(e) => {
             e.stopPropagation();
-            setLightboxImage(null);
+            setLightbox(null);
           }}
         >
           <button
             type="button"
             aria-label="Close image"
-            onClick={() => setLightboxImage(null)}
+            onClick={() => setLightbox(null)}
             className="absolute right-5 top-5 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-md"
           >
             <X size={18} />
           </button>
           <img
-            src={lightboxImage}
+            src={lightbox.url}
             alt="Full size preview"
-            className="max-h-[85dvh] max-w-full rounded-2xl object-contain shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[78dvh] max-w-full rounded-2xl object-contain shadow-2xl"
           />
+          {lightbox.onRemove && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                void lightbox.onRemove?.();
+              }}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-rose-600/90 px-4 py-2 text-[13px] font-semibold text-white backdrop-blur-md transition-transform active:scale-95"
+            >
+              <Trash2 size={14} />
+              Remove Image
+            </button>
+          )}
         </div>
       )}
     </div>

@@ -7,12 +7,14 @@ import {
   addNoteToItem,
   createWorkspace,
   deleteItem,
+  deleteNoteFromItem,
   deleteWorkspace,
   ensureWorkspace,
   getQueue,
   reorderItems,
   resetStore,
   updateItem,
+  updateNoteInItem,
   updateWorkspace,
 } from './store';
 
@@ -179,6 +181,26 @@ export function queueApiPlugin(): Plugin {
             }
             const items = reorderItems(workspaceSlug, body.orderedIds);
             return sendJson(res, 200, { items });
+          }
+
+          // DELETE /api/items/:id/notes/:noteId
+          const singleNoteMatch = url.pathname.match(/^\/api\/items\/([^/]+)\/notes\/([^/]+)$/);
+          if (singleNoteMatch && req.method === 'DELETE') {
+            const itemId = decodeURIComponent(singleNoteMatch[1]);
+            const noteId = decodeURIComponent(singleNoteMatch[2]);
+            const updated = deleteNoteFromItem(itemId, noteId);
+            if (!updated) return sendJson(res, 404, { error: 'Item not found' });
+            return sendJson(res, 200, { item: updated });
+          }
+
+          // PATCH /api/items/:id/notes/:noteId
+          if (singleNoteMatch && req.method === 'PATCH') {
+            const itemId = decodeURIComponent(singleNoteMatch[1]);
+            const noteId = decodeURIComponent(singleNoteMatch[2]);
+            const patch = await readJsonBody<{ body?: string; imageUrl?: string | null }>(req);
+            const updated = updateNoteInItem(itemId, noteId, patch);
+            if (!updated) return sendJson(res, 404, { error: 'Item not found' });
+            return sendJson(res, 200, { item: updated });
           }
 
           // POST /api/items/:id/notes (Conversational task note)

@@ -235,6 +235,51 @@ export function addNoteToItem(
   return { item: updated, note };
 }
 
+export function deleteNoteFromItem(itemId: string, noteId: string): QueueItem | null {
+  const data = loadStore();
+  const idx = data.items.findIndex((item) => item.id === itemId);
+  if (idx === -1) return null;
+  const existing = data.items[idx];
+  const updated: QueueItem = {
+    ...existing,
+    notes: (existing.notes ?? []).filter((n) => n.id !== noteId),
+    updatedAt: new Date().toISOString(),
+  };
+  data.items[idx] = updated;
+  persistStore(data);
+  return updated;
+}
+
+export function updateNoteInItem(
+  itemId: string,
+  noteId: string,
+  patch: { body?: string; imageUrl?: string | null },
+): QueueItem | null {
+  const data = loadStore();
+  const idx = data.items.findIndex((item) => item.id === itemId);
+  if (idx === -1) return null;
+  const existing = data.items[idx];
+  const nextNotes = (existing.notes ?? [])
+    .map((n) => {
+      if (n.id !== noteId) return n;
+      return {
+        ...n,
+        body: patch.body !== undefined ? patch.body.trim() : n.body,
+        imageUrl: patch.imageUrl !== undefined ? patch.imageUrl : n.imageUrl,
+      };
+    })
+    .filter((n) => Boolean(n.body || n.imageUrl));
+
+  const updated: QueueItem = {
+    ...existing,
+    notes: nextNotes,
+    updatedAt: new Date().toISOString(),
+  };
+  data.items[idx] = updated;
+  persistStore(data);
+  return updated;
+}
+
 export function reorderItems(workspaceSlug: string, orderedIds: string[]): QueueItem[] {
   const data = loadStore();
   const orderMap = new Map<string, number>();

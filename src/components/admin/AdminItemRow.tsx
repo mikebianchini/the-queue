@@ -37,6 +37,8 @@ interface AdminItemRowProps {
     body: string,
     imageUrl: string | null,
   ) => Promise<void>;
+  onDeleteNote: (itemId: string, noteId: string) => Promise<void>;
+  onRemoveNoteImage: (itemId: string, noteId: string) => Promise<void>;
 }
 
 const STATUS_OPTIONS: { value: ItemStatus; label: string }[] = [
@@ -58,6 +60,8 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
   onUpdate,
   onDelete,
   onAddBuilderNote,
+  onDeleteNote,
+  onRemoveNoteImage,
 }) => {
   const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
   const [showPushMenu, setShowPushMenu] = useState(false);
@@ -68,6 +72,11 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
     isError?: boolean;
   } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmDeleteNoteId, setConfirmDeleteNoteId] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<{
+    url: string;
+    onRemove?: () => Promise<void>;
+  } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [replyText, setReplyText] = useState('');
@@ -578,33 +587,109 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
                     }
                   >
                     {note.imageUrl && (
-                      <img
-                        src={note.imageUrl}
-                        alt="Note attachment"
-                        className={`max-h-48 w-full rounded-[12px] object-cover ${
-                          note.body ? 'mb-1.5' : ''
-                        }`}
-                      />
+                      <div className={`relative overflow-hidden rounded-[12px] ${note.body ? 'mb-1.5' : ''}`}>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLightbox({
+                              url: note.imageUrl!,
+                              onRemove: async () => {
+                                await onRemoveNoteImage(item.id, note.id);
+                                setLightbox(null);
+                              },
+                            })
+                          }
+                          className="block w-full cursor-zoom-in"
+                        >
+                          <img
+                            src={note.imageUrl}
+                            alt="Note attachment"
+                            className="max-h-48 w-full object-cover"
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Remove image from note"
+                          title="Remove image"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void onRemoveNoteImage(item.id, note.id);
+                          }}
+                          className="absolute right-1.5 top-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition-colors hover:bg-rose-600"
+                        >
+                          <X size={12} strokeWidth={2.4} />
+                        </button>
+                      </div>
                     )}
                     {note.body && <p className="whitespace-pre-wrap">{note.body}</p>}
                   </div>
-                  <span
-                    className="mt-1 px-1 text-[10px]"
-                    style={{ color: 'var(--text-tertiary)' }}
-                  >
-                    {note.authorName}
-                  </span>
+                  <div className="mt-1 flex items-center gap-2 px-1">
+                    <span
+                      className="text-[10px]"
+                      style={{ color: 'var(--text-tertiary)' }}
+                    >
+                      {note.authorName}
+                    </span>
+                    {confirmDeleteNoteId === note.id ? (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await onDeleteNote(item.id, note.id);
+                          setConfirmDeleteNoteId(null);
+                        }}
+                        className="cursor-pointer rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-semibold text-white"
+                      >
+                        Delete?
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-label="Delete note"
+                        title="Delete note"
+                        onClick={() => setConfirmDeleteNoteId(note.id)}
+                        className="cursor-pointer opacity-45 transition-opacity hover:text-rose-500 hover:opacity-100"
+                        style={{ color: 'var(--text-tertiary)' }}
+                      >
+                        <Trash2 size={11} strokeWidth={2} />
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}
           </div>
 
           {item.screenshotUrl && (
-            <img
-              src={item.screenshotUrl}
-              alt="Client attachment"
-              className="max-h-56 rounded-xl object-contain"
-            />
+            <div className="relative inline-block overflow-hidden rounded-xl">
+              <button
+                type="button"
+                onClick={() =>
+                  setLightbox({
+                    url: item.screenshotUrl!,
+                    onRemove: async () => {
+                      await onUpdate(item.id, { screenshotUrl: null });
+                      setLightbox(null);
+                    },
+                  })
+                }
+                className="block cursor-zoom-in"
+              >
+                <img
+                  src={item.screenshotUrl}
+                  alt="Client attachment"
+                  className="max-h-56 rounded-xl object-contain"
+                />
+              </button>
+              <button
+                type="button"
+                aria-label="Remove screenshot"
+                title="Remove image"
+                onClick={() => void onUpdate(item.id, { screenshotUrl: null })}
+                className="absolute right-2 top-2 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition-colors hover:bg-rose-600"
+              >
+                <X size={12} strokeWidth={2.4} />
+              </button>
+            </div>
           )}
 
           {replyImage && (
@@ -687,6 +772,41 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
               )}
             </button>
           </form>
+        </div>
+      )}
+      {/* Full-size Image Lightbox in Admin Console */}
+      {lightbox && (
+        <div
+          className="animate-fade-in fixed inset-0 z-[60] flex flex-col items-center justify-center gap-4 bg-black/86 p-5 backdrop-blur-md"
+          onClick={() => setLightbox(null)}
+        >
+          <button
+            type="button"
+            aria-label="Close image"
+            onClick={() => setLightbox(null)}
+            className="absolute right-5 top-5 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-md"
+          >
+            <X size={18} />
+          </button>
+          <img
+            src={lightbox.url}
+            alt="Full size preview"
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[80dvh] max-w-full rounded-2xl object-contain shadow-2xl"
+          />
+          {lightbox.onRemove && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                void lightbox.onRemove?.();
+              }}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-rose-600/90 px-4 py-2 text-[13px] font-semibold text-white backdrop-blur-md transition-transform active:scale-95"
+            >
+              <Trash2 size={14} />
+              Remove Image
+            </button>
+          )}
         </div>
       )}
     </article>

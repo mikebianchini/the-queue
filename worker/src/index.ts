@@ -311,7 +311,7 @@ async function patchItemInDb(
   await db
     .prepare(
       `UPDATE items
-       SET status = ?, starred = ?, category = ?, scope_status = ?, quote_amount = ?, title = ?, description = ?, completed_at = ?, updated_at = ?
+       SET status = ?, starred = ?, category = ?, scope_status = ?, quote_amount = ?, screenshot_url = ?, title = ?, description = ?, completed_at = ?, updated_at = ?
        WHERE id = ?`,
     )
     .bind(
@@ -320,6 +320,7 @@ async function patchItemInDb(
       patch.category ?? existing.category,
       patch.scopeStatus ?? existing.scopeStatus,
       patch.quoteAmount !== undefined ? patch.quoteAmount : existing.quoteAmount,
+      patch.screenshotUrl !== undefined ? patch.screenshotUrl : existing.screenshotUrl,
       patch.title ?? existing.title,
       patch.description ?? existing.description,
       completedAt,
@@ -947,6 +948,66 @@ export default {
         }
         const updated = await listQueueFromDb(env.DB, workspaceSlug);
         return jsonResponse({ items: updated.items }, 200, origin);
+      }
+
+      // DELETE /api/items/:id/notes/:noteId (Delete a conversation note)
+      const singleNoteMatch = url.pathname.match(/^\/api\/items\/([^/]+)\/notes\/([^/]+)$/);
+      if (singleNoteMatch && request.method === 'DELETE') {
+        const itemId = decodeURIComponent(singleNoteMatch[1]);
+        const noteId = decodeURIComponent(singleNoteMatch[2]);
+        await env.DB
+          .prepare('DELETE FROM task_notes WHERE id = ? AND item_id = ?')
+          .bind(noteId, itemId)
+          .run();
+        await env.DB
+          .prepare('UPDATE items SET updated_at = ? WHERE id = ?')
+          .bind(new Date().toISOString(), itemId)
+          .run();
+        const updated = await getItemById(env.DB, itemId);
+        if (!updated) {
+          return jsonResponse({ error: 'Item not found' }, 404, origin);
+        }
+        return jsonResponse({ item: updated }, 200, origin);
+      }
+
+      // PATCH /api/items/:id/notes/:noteId (Remove image from a note or edit body)
+      if (singleNoteMatch && request.method === 'PATCH') {
+        const itemId = decodeURIComponent(singleNoteMatch[1]);
+        const noteId = decodeURIComponent(singleNoteMatch[2]);
+        const patch = (await request.json()) as {
+          body?: string;
+          imageUrl?: string | null;
+        };
+        const existingNote = await env.DB
+          .prepare('SELECT * FROM task_notes WHERE id = ? AND item_id = ?')
+          .bind(noteId, itemId)
+          .first<NoteRow>();
+        if (!existingNote) {
+          return jsonResponse({ error: 'Note not found' }, 404, origin);
+        }
+
+        const nextBody = patch.body !== undefined ? patch.body.trim() : existingNote.body;
+        const nextImage = patch.imageUrl !== undefined ? patch.imageUrl : existingNote.image_url;
+
+        if (!nextBody && !nextImage) {
+          await env.DB
+            .prepare('DELETE FROM task_notes WHERE id = ? AND item_id = ?')
+            .bind(noteId, itemId)
+            .run();
+        } else {
+          await env.DB
+            .prepare('UPDATE task_notes SET body = ?, image_url = ? WHERE id = ? AND item_id = ?')
+            .bind(nextBody, nextImage, noteId, itemId)
+            .run();
+        }
+
+        await env.DB
+          .prepare('UPDATE items SET updated_at = ? WHERE id = ?')
+          .bind(new Date().toISOString(), itemId)
+          .run();
+
+        const updated = await getItemById(env.DB, itemId);
+        return jsonResponse({ item: updated }, 200, origin);
       }
 
       // POST /api/items/:id/notes

@@ -92,6 +92,7 @@ export interface UpdateItemPatch {
   category?: ItemCategory;
   scopeStatus?: ScopeStatus;
   quoteAmount?: number | null;
+  screenshotUrl?: string | null;
   title?: string;
   description?: string;
 }
