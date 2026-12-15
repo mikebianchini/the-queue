@@ -11,6 +11,7 @@ import {
   Image as ImageIcon,
   Loader2,
   MessageCircle,
+  Pencil,
   Send,
   Trash2,
   X,
@@ -19,7 +20,7 @@ import { dispatchToAgentApi } from '../../lib/api';
 import { downloadImage } from '../../lib/downloadImage';
 import { buildClaudeCodePrompt } from '../../lib/promptBuilder';
 import { ItemIconBadge } from '../../lib/itemIcon';
-import { ALL_STATUS_ORDER, STATUS_META } from '../../lib/taskMeta';
+import { ALL_STATUS_ORDER, detectTaskCategory, STATUS_META } from '../../lib/taskMeta';
 import { CATEGORY_META, CategoryIcon, StatusIcon } from '../TaskMetaIcons';
 import {
   NoteReactionBadges,
@@ -79,8 +80,42 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
   } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState(item.title);
+  const [isSavingTitle, setIsSavingTitle] = useState(false);
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
   const statusMenuRef = useRef<HTMLDivElement>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setTitleDraft(item.title);
+  }, [item.id, item.title]);
+
+  useEffect(() => {
+    if (isEditingTitle) {
+      titleInputRef.current?.focus();
+      titleInputRef.current?.select();
+    }
+  }, [isEditingTitle]);
+
+  const handleSaveTitle = async () => {
+    const next = titleDraft.trim();
+    if (!next || next === item.title) {
+      setTitleDraft(item.title);
+      setIsEditingTitle(false);
+      return;
+    }
+    setIsSavingTitle(true);
+    try {
+      await onUpdate(item.id, {
+        title: next,
+        category: detectTaskCategory(next),
+      });
+      setIsEditingTitle(false);
+    } finally {
+      setIsSavingTitle(false);
+    }
+  };
 
   useEffect(() => {
     if (!statusMenuOpen) return;
@@ -242,29 +277,114 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
     >
       {/* Main Row: Icon + Title/Description on Left, Scannable Status Pill on Right */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-        <button
-          type="button"
-          onClick={() => setExpanded((v) => !v)}
-          className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 text-left"
-        >
-          <ItemIconBadge item={item} size="md" />
+        <div className="flex min-w-0 flex-1 items-start gap-3">
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="shrink-0 cursor-pointer"
+            aria-label="Toggle task details"
+          >
+            <ItemIconBadge item={item} size="md" />
+          </button>
           <div className="min-w-0 flex-1">
-            <h3
-              className="text-[15.5px] font-semibold leading-snug tracking-[-0.015em]"
-              style={{ color: 'var(--text-primary)' }}
-            >
-              {item.title}
-            </h3>
+            {isEditingTitle ? (
+              <div className="flex items-center gap-1.5">
+                <input
+                  ref={titleInputRef}
+                  type="text"
+                  value={titleDraft}
+                  disabled={isSavingTitle}
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleSaveTitle();
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setTitleDraft(item.title);
+                      setIsEditingTitle(false);
+                    }
+                  }}
+                  className="min-w-0 flex-1 rounded-[12px] px-2.5 py-1 text-[15px] font-semibold outline-none"
+                  style={{
+                    backgroundColor: 'var(--glass-subtle)',
+                    border: '1px solid var(--border-hairline)',
+                    color: 'var(--text-primary)',
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={isSavingTitle || !titleDraft.trim()}
+                  onClick={() => void handleSaveTitle()}
+                  className="shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold disabled:opacity-40"
+                  style={{
+                    backgroundColor: 'var(--accent-ink)',
+                    color: 'var(--accent-ink-fg)',
+                  }}
+                >
+                  {isSavingTitle ? <Loader2 size={11} className="animate-spin" /> : 'Save'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTitleDraft(item.title);
+                    setIsEditingTitle(false);
+                  }}
+                  aria-label="Cancel rename"
+                  className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full"
+                  style={{
+                    backgroundColor: 'var(--glass-subtle)',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            ) : (
+              <div className="group/title flex items-start gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setExpanded((v) => !v)}
+                  className="min-w-0 cursor-pointer text-left"
+                >
+                  <h3
+                    className="text-[15.5px] font-semibold leading-snug tracking-[-0.015em]"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    {item.title}
+                  </h3>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Rename task"
+                  title="Rename task"
+                  onClick={() => {
+                    setTitleDraft(item.title);
+                    setIsEditingTitle(true);
+                  }}
+                  className="mt-0.5 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full opacity-45 transition-opacity hover:opacity-100"
+                  style={{ color: 'var(--text-tertiary)' }}
+                >
+                  <Pencil size={12} strokeWidth={2.1} />
+                </button>
+              </div>
+            )}
             {item.description && (
-              <p
-                className={`mt-0.5 text-[13.5px] leading-relaxed ${expanded ? '' : 'line-clamp-2'}`}
-                style={{ color: 'var(--text-secondary)' }}
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                className="block w-full cursor-pointer text-left"
               >
-                {item.description}
-              </p>
+                <p
+                  className={`mt-0.5 text-[13.5px] leading-relaxed ${expanded ? '' : 'line-clamp-2'}`}
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  {item.description}
+                </p>
+              </button>
             )}
           </div>
-        </button>
+        </div>
 
         {/* Scannable Icon Status Pill + Popover */}
         <div ref={statusMenuRef} className="relative shrink-0 self-start">
