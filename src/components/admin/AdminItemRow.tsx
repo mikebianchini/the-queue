@@ -480,9 +480,43 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
         >
           {showWorkspaceBadge && (
             <>
-              <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>
-                {workspace?.name ?? item.workspaceSlug}
-              </span>
+              {workspace?.logoUrl ? (
+                <img
+                  src={workspace.logoUrl}
+                  alt={workspace.name}
+                  title={workspace.name}
+                  className="h-5 w-5 shrink-0 rounded-[6px] object-cover shadow-sm"
+                  style={{
+                    boxShadow: workspace.accentColor
+                      ? `0 0 0 1px ${workspace.accentColor}55`
+                      : '0 0 0 1px rgba(15, 23, 42, 0.1)',
+                  }}
+                />
+              ) : (
+                <span
+                  title={workspace?.name ?? item.workspaceSlug}
+                  className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] text-[9px] font-bold uppercase"
+                  style={
+                    workspace?.accentColor
+                      ? {
+                          backgroundColor: `${workspace.accentColor}20`,
+                          color: workspace.accentColor,
+                          border: `1px solid ${workspace.accentColor}45`,
+                        }
+                      : {
+                          backgroundColor: 'var(--glass-subtle)',
+                          color: 'var(--text-secondary)',
+                          border: '1px solid var(--border-hairline)',
+                        }
+                  }
+                >
+                  {(workspace?.name ?? item.workspaceSlug)
+                    .split(/\s+/)
+                    .map((w) => w[0])
+                    .join('')
+                    .slice(0, 2)}
+                </span>
+              )}
               <span aria-hidden="true">·</span>
             </>
           )}
