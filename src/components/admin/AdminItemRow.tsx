@@ -48,14 +48,14 @@ interface AdminItemRowProps {
 
 const STATUS_OPTIONS: { value: ItemStatus; label: string }[] = [
   { value: 'later', label: 'Up Next' },
-  { value: 'building', label: 'Building Now' },
+  { value: 'building', label: 'Building' },
   { value: 'done', label: 'Done' },
 ];
 
-const CATEGORY_STYLES: Record<QueueItem['category'], string> = {
-  bug: 'bg-rose-500/12 text-rose-600 dark:text-rose-400',
-  tweak: 'bg-sky-500/12 text-sky-600 dark:text-sky-400',
-  feature: 'bg-violet-500/12 text-violet-600 dark:text-violet-400',
+const CATEGORY_LABELS: Record<QueueItem['category'], string> = {
+  bug: 'Bug',
+  tweak: 'Tweak',
+  feature: 'Feature',
 };
 
 export const AdminItemRow: React.FC<AdminItemRowProps> = ({
@@ -177,196 +177,203 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
   };
 
   return (
-    <article className="liquid-glass-card rounded-[22px] p-5">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        {/* Left: Metadata + Title + Description */}
-        <div className="min-w-0 flex-1 space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            {item.status === 'building' && (
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-emerald-600 dark:text-emerald-400">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                Building
-              </span>
-            )}
-
-            <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.04em] ${CATEGORY_STYLES[item.category]}`}
-            >
-              {item.category}
-            </span>
-
-            {showWorkspaceBadge && (
-              <span
-                className="rounded-full px-2 py-0.5 text-[11px] font-medium"
-                style={{
-                  backgroundColor: 'var(--glass-subtle)',
-                  color: 'var(--text-secondary)',
-                }}
-              >
-                {workspace?.name ?? item.workspaceSlug}
-              </span>
-            )}
-
-            {item.screenshotUrl && (
-              <span
-                className="inline-flex items-center gap-1 text-[11px] font-medium"
-                style={{ color: 'var(--text-tertiary)' }}
-              >
-                <ImageIcon size={12} />
-                Screenshot
-              </span>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setExpanded((v) => !v)}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition-opacity hover:opacity-80"
-              style={{
-                backgroundColor: 'var(--glass-subtle)',
-                color: notes.length > 0 ? 'var(--text-primary)' : 'var(--text-tertiary)',
-              }}
-            >
-              <MessageCircle size={11} strokeWidth={2} />
-              <span className="tabular-nums">
-                {notes.length > 0 ? `${notes.length} ${notes.length === 1 ? 'reply' : 'replies'}` : 'Reply'}
-              </span>
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setExpanded((v) => !v)}
-            className="flex cursor-pointer items-start gap-3 text-left"
-          >
-            <ItemIconBadge item={item} size="md" />
-            <div className="min-w-0 flex-1">
+    <article className="liquid-glass-card rounded-[22px] px-5 py-4">
+      {/* Main Row: Icon + Title/Description on Left, Compact Status on Right */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 text-left"
+        >
+          <ItemIconBadge item={item} size="md" />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              {item.status === 'building' && (
+                <span
+                  className="inline-block h-2 w-2 shrink-0 rounded-full bg-emerald-500"
+                  title="Building Now"
+                />
+              )}
               <h3
-                className="text-[16px] font-semibold tracking-[-0.015em]"
+                className="text-[15.5px] font-semibold leading-snug tracking-[-0.015em]"
                 style={{ color: 'var(--text-primary)' }}
               >
                 {item.title}
               </h3>
+            </div>
+            {item.description && (
               <p
-                className="mt-0.5 text-[14px] leading-relaxed"
+                className={`mt-0.5 text-[13.5px] leading-relaxed ${expanded ? '' : 'line-clamp-2'}`}
                 style={{ color: 'var(--text-secondary)' }}
               >
                 {item.description}
               </p>
-            </div>
+            )}
+          </div>
+        </button>
+
+        {/* Compact Status Segmented Control */}
+        <div className="liquid-glass-well inline-flex shrink-0 self-start rounded-full p-[3px]">
+          {STATUS_OPTIONS.map((opt) => {
+            const active = item.status === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => void onUpdate(item.id, { status: opt.value })}
+                className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold transition-all ${
+                  active ? 'liquid-glass-thumb' : ''
+                }`}
+                style={{
+                  color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
+                }}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Quiet Action & Metadata Footer */}
+      <div
+        className="mt-3.5 flex flex-wrap items-center justify-between gap-2.5 pt-3"
+        style={{ borderTop: '1px solid var(--glass-divider)' }}
+      >
+        {/* Left: Whisper-quiet inline metadata (no pill clutter) */}
+        <div
+          className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px]"
+          style={{ color: 'var(--text-tertiary)' }}
+        >
+          {showWorkspaceBadge && (
+            <>
+              <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>
+                {workspace?.name ?? item.workspaceSlug}
+              </span>
+              <span aria-hidden="true">·</span>
+            </>
+          )}
+
+          <span>{CATEGORY_LABELS[item.category]}</span>
+
+          {item.screenshotUrl && (
+            <>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => setExpanded(true)}
+                className="inline-flex cursor-pointer items-center gap-1 transition-opacity hover:opacity-80"
+                title="View attached screenshot"
+              >
+                <ImageIcon size={12} />
+                <span>Photo</span>
+              </button>
+            </>
+          )}
+
+          <span aria-hidden="true">·</span>
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="inline-flex cursor-pointer items-center gap-1 transition-colors hover:opacity-100"
+            style={{
+              color: notes.length > 0 || expanded ? 'var(--text-primary)' : 'var(--text-tertiary)',
+            }}
+          >
+            <MessageCircle size={12} strokeWidth={2} />
+            <span className="font-medium tabular-nums">
+              {notes.length > 0 ? `${notes.length} ${notes.length === 1 ? 'reply' : 'replies'}` : 'Reply'}
+            </span>
           </button>
         </div>
 
-        {/* Right: Status Segmented Control + Copy Prompt */}
-        <div className="flex flex-wrap items-center gap-2.5 lg:flex-col lg:items-end">
-          {/* Status Toggle */}
-          <div className="liquid-glass-well inline-flex rounded-full p-[3px]">
-            {STATUS_OPTIONS.map((opt) => {
-              const active = item.status === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => void onUpdate(item.id, { status: opt.value })}
-                  className={`cursor-pointer rounded-full px-3 py-1.5 text-[12px] font-semibold transition-all ${
-                    active ? 'liquid-glass-thumb' : ''
-                  }`}
-                  style={{
-                    color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
-                  }}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
+        {/* Right: Clean hierarchy — subtle Copy, primary Send to Claude, quiet Delete */}
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => void handleCopyPrompt()}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-medium transition-opacity hover:opacity-100 active:scale-95"
+            style={{
+              backgroundColor: 'var(--glass-subtle)',
+              color: copiedLabel ? 'var(--text-primary)' : 'var(--text-secondary)',
+            }}
+            title="Copy structured prompt"
+          >
+            {copiedLabel ? (
+              <>
+                <Check size={12} strokeWidth={2.4} />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy size={12} strokeWidth={2} />
+                <span>Copy</span>
+              </>
+            )}
+          </button>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Copy Prompt + Send to Claude */}
-            <div className="relative flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={isDispatching}
+            onClick={() => void handleSendToClaude()}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-semibold transition-transform active:scale-95 disabled:opacity-50"
+            style={{
+              backgroundColor: 'var(--accent-ink)',
+              color: 'var(--accent-ink-fg)',
+            }}
+            title="Start a thread in this client's Claude project"
+          >
+            {isDispatching ? (
+              <Loader2 size={12} className="animate-spin" />
+            ) : (
+              <Send size={11.5} strokeWidth={2.2} />
+            )}
+            <span>Send to Claude</span>
+          </button>
+
+          {confirmDelete ? (
+            <div className="inline-flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => void handleCopyPrompt()}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition-transform active:scale-95"
-                style={{
-                  backgroundColor: 'var(--accent-ink)',
-                  color: 'var(--accent-ink-fg)',
+                disabled={isDeleting}
+                onClick={async () => {
+                  setIsDeleting(true);
+                  try {
+                    await onDelete(item.id);
+                  } finally {
+                    setIsDeleting(false);
+                    setConfirmDelete(false);
+                  }
                 }}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white transition-transform active:scale-95 disabled:opacity-50"
               >
-                {copiedLabel ? (
-                  <>
-                    <Check size={13} strokeWidth={2.5} />
-                    {copiedLabel}
-                  </>
-                ) : (
-                  <>
-                    <Copy size={13} strokeWidth={2.1} />
-                    Copy Prompt
-                  </>
-                )}
+                {isDeleting ? <Loader2 size={11} className="animate-spin" /> : 'Delete?'}
               </button>
-
               <button
                 type="button"
-                disabled={isDispatching}
-                onClick={() => void handleSendToClaude()}
-                className="liquid-glass-card inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold active:scale-95 disabled:opacity-50"
-                style={{ color: 'var(--text-primary)' }}
-                title="Start a thread in this client's Claude project"
+                onClick={() => setConfirmDelete(false)}
+                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full"
+                style={{
+                  backgroundColor: 'var(--glass-subtle)',
+                  color: 'var(--text-secondary)',
+                }}
+                aria-label="Cancel delete"
               >
-                {isDispatching ? (
-                  <Loader2 size={12} className="animate-spin" />
-                ) : (
-                  <Send size={12} strokeWidth={2.1} />
-                )}
-                <span>Send to Claude</span>
+                <X size={12} />
               </button>
             </div>
-
-            {/* 2-Step Delete Button */}
-            {confirmDelete ? (
-              <div className="inline-flex items-center gap-1">
-                <button
-                  type="button"
-                  disabled={isDeleting}
-                  onClick={async () => {
-                    setIsDeleting(true);
-                    try {
-                      await onDelete(item.id);
-                    } finally {
-                      setIsDeleting(false);
-                      setConfirmDelete(false);
-                    }
-                  }}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-rose-600 px-3 py-1.5 text-[12px] font-semibold text-white transition-transform active:scale-95 disabled:opacity-50"
-                >
-                  {isDeleting ? <Loader2 size={12} className="animate-spin" /> : 'Delete?'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(false)}
-                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full"
-                  style={{
-                    backgroundColor: 'var(--glass-subtle)',
-                    color: 'var(--text-secondary)',
-                  }}
-                  aria-label="Cancel delete"
-                >
-                  <X size={13} />
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmDelete(true)}
-                aria-label="Delete task"
-                title="Delete task"
-                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-rose-500/80 transition-colors hover:text-rose-600 active:scale-90"
-                style={{ backgroundColor: 'var(--glass-subtle)' }}
-              >
-                <Trash2 size={14} strokeWidth={2} />
-              </button>
-            )}
-          </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(true)}
+              aria-label="Delete task"
+              title="Delete task"
+              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full opacity-45 transition-all hover:text-rose-500 hover:opacity-100 active:scale-90"
+              style={{ color: 'var(--text-tertiary)' }}
+            >
+              <Trash2 size={13} strokeWidth={2} />
+            </button>
+          )}
         </div>
       </div>
 
