@@ -1,14 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
+  Check,
+  ChevronDown,
   ExternalLink,
   Loader2,
   Moon,
   Plus,
   RefreshCw,
   Search,
+  Settings2,
   Sun,
-  Users,
   X,
 } from 'lucide-react';
 import { navigateSpa } from '../../lib/adminAuth';
@@ -62,6 +64,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
   const [searchQuery, setSearchQuery] = useState('');
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [showClientManager, setShowClientManager] = useState(false);
+  const [clientMenuOpen, setClientMenuOpen] = useState(false);
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskNotes, setNewTaskNotes] = useState('');
   const [newTaskStatus, setNewTaskStatus] = useState<ItemStatus>('later');
@@ -70,6 +73,18 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
   const [isQuickAdding, setIsQuickAdding] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const newTaskFileRef = useRef<HTMLInputElement>(null);
+  const clientMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!clientMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (clientMenuRef.current && !clientMenuRef.current.contains(e.target as Node)) {
+        setClientMenuOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [clientMenuOpen]);
 
   const loadAll = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
     // A silent reload keeps the current list on screen (used by pull-to-refresh).
@@ -339,52 +354,37 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
     }
   };
 
+  const tabCounts = useMemo(() => {
+    const active = workspaceScopedItems.filter((i) => i.status !== 'done').length;
+    const done = workspaceScopedItems.filter((i) => i.status === 'done').length;
+    return { active, done, all: workspaceScopedItems.length };
+  }, [workspaceScopedItems]);
+
+  const activeWorkspaceObj =
+    selectedWorkspace === 'all' ? null : (workspaceMap.get(selectedWorkspace) ?? null);
+
   return (
     <AdminAuthGate>
       <div className="liquid-canvas w-full">
+        {/* Whisper-Quiet Minimal Header */}
         <header
           className="liquid-glass-header sticky top-0 z-20 border-b"
           style={{
             borderColor: 'var(--border-hairline)',
           }}
         >
-          <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-4 px-6 py-4">
-            <div>
-              <div className="flex flex-wrap items-center gap-3">
-                <BrandLockup size="lg" />
-                <span
-                  className="liquid-glass-card inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-semibold tracking-[-0.01em]"
-                  style={{ color: 'var(--text-secondary)' }}
-                >
-                  Builder Console
-                </span>
-              </div>
-              <p
-                className="mt-1.5 text-[13px]"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                Triage client queues, reply in threads, and copy prompts for Claude Code
-              </p>
-            </div>
+          <div className="mx-auto flex max-w-3xl items-center justify-between gap-2 px-4 py-3 sm:px-6">
+            <BrandLockup size="md" />
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void loadAll()}
-                className="liquid-glass-card inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-[13px] font-medium active:scale-95"
-                style={{ color: 'var(--text-primary)' }}
-              >
-                <RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} />
-                Refresh
-              </button>
-
+            <div
+              className="flex items-center gap-3 text-[13px] font-medium"
+              style={{ color: 'var(--text-secondary)' }}
+            >
               <button
                 type="button"
                 onClick={() => setShowClientManager(true)}
-                className="liquid-glass-card inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-[13px] font-semibold active:scale-95"
-                style={{ color: 'var(--text-primary)' }}
+                className="cursor-pointer transition-opacity hover:opacity-100"
               >
-                <Users size={14} strokeWidth={2.1} />
                 Clients
               </button>
 
@@ -394,133 +394,208 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
                   e.preventDefault();
                   navigateSpa(`/?w=${encodeURIComponent(previewSlug)}`);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[13px] font-semibold transition-opacity hover:opacity-90"
-                style={{
-                  backgroundColor: 'var(--accent-ink)',
-                  color: 'var(--accent-ink-fg)',
-                }}
+                className="inline-flex items-center gap-1 transition-opacity hover:opacity-100"
               >
-                Client View
-                <ExternalLink size={13} />
+                <span className="sm:hidden">Client</span>
+                <span className="hidden sm:inline">Client View</span>
+                <ExternalLink size={12} strokeWidth={2.2} />
               </a>
+
+              <button
+                type="button"
+                onClick={() => void loadAll()}
+                aria-label="Refresh queue"
+                title="Refresh"
+                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-opacity hover:opacity-100 active:scale-90"
+                style={{ backgroundColor: 'var(--glass-subtle)' }}
+              >
+                <RefreshCw size={13} className={isLoading ? 'animate-spin' : ''} />
+              </button>
             </div>
           </div>
         </header>
 
         <PullToRefreshIndicator state={pull} />
 
-        <main className="mx-auto max-w-3xl space-y-6 px-6 py-7">
-          {/* Workspace Filter, Search & Status Toggle */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
+        <main className="mx-auto max-w-3xl space-y-5 px-4 py-5 sm:px-6 sm:py-6">
+          {/* Spotlight Unified Command Dock */}
+          <div className="liquid-glass-card relative z-20 flex items-center gap-2 rounded-full p-1.5 shadow-sm">
+            {/* Client Switcher Pill + Dropdown */}
+            <div ref={clientMenuRef} className="relative shrink-0">
               <button
                 type="button"
-                onClick={() => setSelectedWorkspace('all')}
-                className={`cursor-pointer rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-all ${
-                  selectedWorkspace === 'all' ? '' : 'liquid-glass-card'
-                }`}
+                onClick={() => setClientMenuOpen((v) => !v)}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[12px] font-semibold transition-opacity hover:opacity-90 sm:px-3"
                 style={{
-                  backgroundColor:
-                    selectedWorkspace === 'all' ? 'var(--accent-ink)' : undefined,
-                  color:
-                    selectedWorkspace === 'all'
-                      ? 'var(--accent-ink-fg)'
-                      : 'var(--text-secondary)',
+                  backgroundColor: 'var(--glass-subtle)',
+                  border: '1px solid var(--border-hairline)',
+                  color: 'var(--text-primary)',
                 }}
+                title="Switch client workspace"
               >
-                All Clients
+                {activeWorkspaceObj?.logoUrl ? (
+                  <img
+                    src={activeWorkspaceObj.logoUrl}
+                    alt=""
+                    className="h-4 w-4 shrink-0 rounded-[4px] object-cover"
+                  />
+                ) : null}
+                <span className={activeWorkspaceObj?.logoUrl ? 'hidden max-w-[140px] truncate sm:inline' : 'max-w-[96px] truncate sm:max-w-[140px]'}>
+                  {activeWorkspaceObj ? activeWorkspaceObj.name : 'All'}
+                </span>
+                <ChevronDown size={12} strokeWidth={2.3} className="opacity-65" />
               </button>
-              {workspaces.map((ws) => {
-                const active = selectedWorkspace === ws.slug;
-                return (
+
+              {clientMenuOpen && (
+                <div
+                  className="liquid-glass-pill animate-row-in absolute left-0 top-11 z-40 w-56 space-y-0.5 rounded-[18px] p-1.5 shadow-xl"
+                  style={{
+                    backgroundColor: 'var(--glass-surface-strong)',
+                    border: '1px solid var(--border-hairline)',
+                  }}
+                >
                   <button
-                    key={ws.slug}
                     type="button"
-                    onClick={() => setSelectedWorkspace(ws.slug)}
-                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-all ${
-                      active ? '' : 'liquid-glass-card'
-                    }`}
-                    style={{
-                      backgroundColor: active ? 'var(--accent-ink)' : undefined,
-                      color: active
-                        ? 'var(--accent-ink-fg)'
-                        : 'var(--text-secondary)',
+                    onClick={() => {
+                      setSelectedWorkspace('all');
+                      setClientMenuOpen(false);
                     }}
-                  >
-                    {ws.logoUrl && (
-                      <img
-                        src={ws.logoUrl}
-                        alt=""
-                        className="h-4 w-4 rounded-[4px] object-cover"
-                      />
-                    )}
-                    {ws.name}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              {/* Search Pill */}
-              <div className="liquid-glass-card flex items-center gap-2 rounded-full px-3.5 py-1.5">
-                <Search size={14} style={{ color: 'var(--text-tertiary)' }} />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search"
-                  className="w-36 bg-transparent text-[13px] outline-none sm:w-44"
-                  style={{ color: 'var(--text-primary)' }}
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="cursor-pointer"
-                    style={{ color: 'var(--text-tertiary)' }}
-                  >
-                    <X size={13} />
-                  </button>
-                )}
-              </div>
-
-              {/* Status Segmented Pill */}
-              <div className="liquid-glass-well inline-flex rounded-full p-[3px]">
-                {(['active', 'done', 'all'] as StatusFilter[]).map((tab) => {
-                  const active = statusFilter === tab;
-                  return (
-                    <button
-                      key={tab}
-                      type="button"
-                      onClick={() => setStatusFilter(tab)}
-                      className={`cursor-pointer rounded-full px-3.5 py-1 text-[12px] font-semibold capitalize transition-all ${
-                        active ? 'liquid-glass-thumb' : ''
-                      }`}
-                      style={{
-                        color: active
+                    className="liquid-glass-row flex w-full cursor-pointer items-center justify-between rounded-[11px] px-2.5 py-1.5 text-[12px] font-semibold"
+                    style={{
+                      backgroundColor:
+                        selectedWorkspace === 'all' ? 'var(--glass-subtle)' : undefined,
+                      color:
+                        selectedWorkspace === 'all'
                           ? 'var(--text-primary)'
                           : 'var(--text-secondary)',
-                      }}
-                    >
-                      {tab}
-                    </button>
-                  );
-                })}
-              </div>
+                    }}
+                  >
+                    <span>All Clients</span>
+                    {selectedWorkspace === 'all' && <Check size={12} strokeWidth={2.5} />}
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => setShowQuickAdd((v) => !v)}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition-transform active:scale-95"
-                style={{
-                  backgroundColor: 'var(--accent-ink)',
-                  color: 'var(--accent-ink-fg)',
-                }}
-              >
-                <Plus size={13} strokeWidth={2.5} />
-                <span>New Task</span>
-              </button>
+                  {workspaces.map((ws) => {
+                    const active = selectedWorkspace === ws.slug;
+                    return (
+                      <button
+                        key={ws.slug}
+                        type="button"
+                        onClick={() => {
+                          setSelectedWorkspace(ws.slug);
+                          setClientMenuOpen(false);
+                        }}
+                        className="liquid-glass-row flex w-full cursor-pointer items-center justify-between rounded-[11px] px-2.5 py-1.5 text-[12px] font-semibold"
+                        style={{
+                          backgroundColor: active ? 'var(--glass-subtle)' : undefined,
+                          color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
+                        }}
+                      >
+                        <span className="inline-flex min-w-0 items-center gap-2">
+                          {ws.logoUrl && (
+                            <img
+                              src={ws.logoUrl}
+                              alt=""
+                              className="h-4 w-4 shrink-0 rounded-[4px] object-cover"
+                            />
+                          )}
+                          <span className="truncate">{ws.name}</span>
+                        </span>
+                        {active && <Check size={12} strokeWidth={2.5} />}
+                      </button>
+                    );
+                  })}
+
+                  <div
+                    className="my-1"
+                    style={{ borderTop: '1px solid var(--glass-divider)' }}
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClientMenuOpen(false);
+                      setShowClientManager(true);
+                    }}
+                    className="liquid-glass-row flex w-full cursor-pointer items-center gap-2 rounded-[11px] px-2.5 py-1.5 text-[12px] font-medium"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    <Settings2 size={12} strokeWidth={2} />
+                    <span>Manage Clients…</span>
+                  </button>
+                </div>
+              )}
             </div>
+
+            {/* Inline Search Input */}
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 px-1">
+              <Search size={13} className="shrink-0" style={{ color: 'var(--text-tertiary)' }} />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search tasks…"
+                className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:opacity-55"
+                style={{ color: 'var(--text-primary)' }}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                  className="shrink-0 cursor-pointer p-0.5"
+                  style={{ color: 'var(--text-tertiary)' }}
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+
+            {/* Primary + New Task Button (compact circular + on narrow Duo cover, full pill on sm+) */}
+            <button
+              type="button"
+              onClick={() => setShowQuickAdd((v) => !v)}
+              aria-label="New task"
+              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full text-[12px] font-semibold transition-transform active:scale-95 sm:h-auto sm:w-auto sm:px-3.5 sm:py-1.5"
+              style={{
+                backgroundColor: 'var(--accent-ink)',
+                color: 'var(--accent-ink-fg)',
+              }}
+            >
+              <Plus size={14} strokeWidth={2.5} />
+              <span className="hidden sm:inline">New Task</span>
+            </button>
+          </div>
+
+          {/* Whisper-Quiet Underlined Filter Tabs */}
+          <div
+            className="flex items-center gap-5 px-1 text-[12.5px] font-semibold"
+            style={{ borderBottom: '1px solid var(--glass-divider)' }}
+          >
+            {(
+              [
+                { id: 'active', label: `Active (${tabCounts.active})` },
+                { id: 'done', label: `Shipped (${tabCounts.done})` },
+                { id: 'all', label: `All (${tabCounts.all})` },
+              ] as { id: StatusFilter; label: string }[]
+            ).map((tab) => {
+              const active = statusFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.id)}
+                  className="-mb-px cursor-pointer pb-2.5 transition-colors"
+                  style={{
+                    color: active ? 'var(--text-primary)' : 'var(--text-tertiary)',
+                    borderBottom: active
+                      ? '2px solid var(--text-primary)'
+                      : '2px solid transparent',
+                  }}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
           </div>
 
           {/* Inline New Task Composer */}
