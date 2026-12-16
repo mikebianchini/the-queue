@@ -373,7 +373,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
             borderColor: 'var(--border-hairline)',
           }}
         >
-          <div className="mx-auto flex max-w-3xl items-center justify-between gap-2 px-4 py-3 sm:px-6">
+          <div className="mx-auto flex max-w-3xl items-center justify-between gap-2 pl-4 pr-[82px] py-3 sm:px-6">
             <BrandLockup size="md" />
 
             <div
@@ -417,9 +417,10 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
 
         <PullToRefreshIndicator state={pull} />
 
-        <main className="mx-auto max-w-3xl space-y-5 px-4 py-5 sm:px-6 sm:py-6">
-          {/* Spotlight Unified Command Dock */}
-          <div className="liquid-glass-card relative z-20 flex items-center gap-2 rounded-full p-1.5 shadow-sm">
+        <main className="mx-auto max-w-3xl space-y-5 px-4 pb-24 pt-5 sm:px-6 sm:py-6">
+          {/* Spotlight Unified Command Dock (right-padded on narrow screens to clear Duo cover status pill) */}
+          <div className="pr-[68px] sm:pr-0">
+            <div className="liquid-glass-card relative z-20 flex items-center gap-2 rounded-full p-1.5 shadow-sm">
             {/* Client Switcher Pill + Dropdown */}
             <div ref={clientMenuRef} className="relative shrink-0">
               <button
@@ -550,25 +551,26 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
               )}
             </div>
 
-            {/* Primary + New Task Button (compact circular + on narrow Duo cover, full pill on sm+) */}
+            {/* Primary + New Task Button (Desktop inline; Mobile uses thumb-friendly bottom floating pill) */}
             <button
               type="button"
               onClick={() => setShowQuickAdd((v) => !v)}
               aria-label="New task"
-              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full text-[12px] font-semibold transition-transform active:scale-95 sm:h-auto sm:w-auto sm:px-3.5 sm:py-1.5"
+              className="hidden shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition-transform active:scale-95 sm:inline-flex"
               style={{
                 backgroundColor: 'var(--accent-ink)',
                 color: 'var(--accent-ink-fg)',
               }}
             >
               <Plus size={14} strokeWidth={2.5} />
-              <span className="hidden sm:inline">New Task</span>
+              <span>New Task</span>
             </button>
+            </div>
           </div>
 
           {/* Whisper-Quiet Underlined Filter Tabs */}
           <div
-            className="flex items-center gap-5 px-1 text-[12.5px] font-semibold"
+            className="flex items-center gap-4 pr-[68px] text-[12.5px] font-semibold sm:gap-5 sm:pr-0"
             style={{ borderBottom: '1px solid var(--glass-divider)' }}
           >
             {(
@@ -858,6 +860,24 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
             </button>
           </div>
         </main>
+
+        {/* Floating Bottom-Right "+ New Task" Pill on Mobile / iPhone Duo Cover Screen */}
+        <button
+          type="button"
+          onClick={() => {
+            setShowQuickAdd((v) => !v);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          className="fixed right-4 z-30 inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2.5 text-[13px] font-semibold shadow-xl transition-transform active:scale-95 sm:hidden"
+          style={{
+            bottom: 'max(env(safe-area-inset-bottom), 18px)',
+            backgroundColor: 'var(--accent-ink)',
+            color: 'var(--accent-ink-fg)',
+          }}
+        >
+          <Plus size={15} strokeWidth={2.5} />
+          <span>{showQuickAdd ? 'Close' : 'New Task'}</span>
+        </button>
 
         <ClientManagerModal
           open={showClientManager}
