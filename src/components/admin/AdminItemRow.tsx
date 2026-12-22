@@ -49,6 +49,7 @@ interface AdminItemRowProps {
   onRemoveNoteImage: (itemId: string, noteId: string) => Promise<void>;
   onToggleNoteReaction: (itemId: string, noteId: string, emoji: string) => Promise<void>;
   onToggleScreenshotReaction: (itemId: string, emoji: string) => Promise<void>;
+  autoExpand?: boolean;
 }
 
 export const AdminItemRow: React.FC<AdminItemRowProps> = ({
@@ -62,6 +63,7 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
   onRemoveNoteImage,
   onToggleNoteReaction,
   onToggleScreenshotReaction,
+  autoExpand = false,
 }) => {
   const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
   const [isDispatching, setIsDispatching] = useState(false);
@@ -80,13 +82,23 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
     onRemove?: () => Promise<void>;
   } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(autoExpand);
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(item.title);
   const [isSavingTitle, setIsSavingTitle] = useState(false);
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
+  const cardRef = useRef<HTMLElement>(null);
   const statusMenuRef = useRef<HTMLDivElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!autoExpand) return;
+    setExpanded(true);
+    const timer = window.setTimeout(() => {
+      cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [autoExpand]);
 
   useEffect(() => {
     setTitleDraft(item.title);
@@ -300,6 +312,7 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
 
   return (
     <article
+      ref={cardRef}
       className={`liquid-glass-card rounded-[22px] px-5 py-4 ${
         statusMenuOpen ? 'relative z-20' : ''
       }`}

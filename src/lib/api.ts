@@ -615,6 +615,83 @@ export async function suggestTaskTitle(params: {
   }
 }
 
+export interface PushStatusResponse {
+  subscribed: boolean;
+  subscriptionCount: number;
+  notifyNewTasks: boolean;
+  notifyClientComments: boolean;
+  localDev?: boolean;
+}
+
+export interface PushTestResponse {
+  sent: number;
+  failed: number;
+  pruned: number;
+  errors: string[];
+  localDev?: boolean;
+}
+
+export async function fetchPushPublicKey(): Promise<{
+  publicKey: string | null;
+  localDev?: boolean;
+}> {
+  const res = await fetch(`${API_BASE}/api/push/public-key`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return (await res.json()) as { publicKey: string | null; localDev?: boolean };
+}
+
+export async function fetchPushStatus(endpoint?: string | null): Promise<PushStatusResponse> {
+  const query = endpoint ? `?endpoint=${encodeURIComponent(endpoint)}` : '';
+  const res = await fetch(`${API_BASE}/api/push/status${query}`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return (await res.json()) as PushStatusResponse;
+}
+
+export async function subscribePushApi(params: {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+  deviceLabel?: string | null;
+  notifyNewTasks?: boolean;
+  notifyClientComments?: boolean;
+}): Promise<PushStatusResponse> {
+  const res = await fetch(`${API_BASE}/api/push/subscribe`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return (await res.json()) as PushStatusResponse;
+}
+
+export async function unsubscribePushApi(endpoint: string): Promise<PushStatusResponse> {
+  const res = await fetch(`${API_BASE}/api/push/unsubscribe`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ endpoint }),
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return (await res.json()) as PushStatusResponse;
+}
+
+export async function sendTestPushApi(endpoint?: string | null): Promise<PushTestResponse> {
+  const res = await fetch(`${API_BASE}/api/push/test`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(endpoint ? { endpoint } : {}),
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return (await res.json()) as PushTestResponse;
+}
+
 export async function removeItem(id: string): Promise<void> {
   try {
     const res = await fetch(`${API_BASE}/api/items/${encodeURIComponent(id)}`, {

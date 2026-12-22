@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bell,
+  BellRing,
   Camera,
   Check,
   ChevronDown,
@@ -20,6 +22,7 @@ import {
   createWorkspaceApi,
   deleteTaskNote,
   deleteWorkspaceApi,
+  fetchPushStatus,
   fetchQueue,
   patchItem,
   removeItem,
@@ -28,6 +31,11 @@ import {
   toggleScreenshotReaction,
   updateWorkspaceApi,
 } from '../../lib/api';
+import {
+  clearAppBadgeSafely,
+  getCurrentPushSubscription,
+  isPushSupported,
+} from '../../lib/pushNotifications';
 import {
   COMPOSER_STATUS_ORDER,
   detectTaskCategory,
@@ -48,6 +56,7 @@ import { BrandLockup } from '../BrandLockup';
 import { AdminAuthGate } from './AdminAuthGate';
 import { AdminItemRow } from './AdminItemRow';
 import { ClientManagerModal } from './ClientManagerModal';
+import { PushNotificationModal } from './PushNotificationModal';
 
 type StatusFilter = 'active' | 'done' | 'all';
 
@@ -64,6 +73,9 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
   const [searchQuery, setSearchQuery] = useState('');
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [showClientManager, setShowClientManager] = useState(false);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const [focusedItemId, setFocusedItemId] = useState<string | null>(null);
   const [clientMenuOpen, setClientMenuOpen] = useState(false);
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskNotes, setNewTaskNotes] = useState('');
@@ -102,9 +114,112 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
     void loadAll();
   }, [loadAll]);
 
+  const refreshPushEnabled = useCallback(async () => {
+    if (!isPushSupported()) {
+      setPushEnabled(false);
+      return;
+    }
+    try {
+      const sub = await getCurrentPushSubscription();
+      if (!sub) {
+        setPushEnabled(false);
+        return;
+      }
+      const status = await fetchPushStatus(sub.endpoint);
+      setPushEnabled(Boolean(status.subscribed));
+    } catch {
+      setPushEnabled(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshPushEnabled();
+  }, [refreshPushEnabled]);
+
+  // Clear Home Screen app badge whenever the admin console is opened or brought to foreground
+  useEffect(() => {
+    clearAppBadgeSafely();
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        clearAppBadgeSafely();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, []);
+
+  // Read deep link params (?w=<slug>&item=<id>) on mount, popstate, and SW notification clicks
+  useEffect(() => {
+    const applyFromSearch = (search: string, shouldReload: boolean) => {
+      const params = new URLSearchParams(search);
+      const ws = params.get('w')?.trim().toLowerCase();
+      const itemId = params.get('item')?.trim();
+      if (ws) setSelectedWorkspace(ws);
+      if (itemId) {
+        setSearchQuery('');
+        setFocusedItemId(itemId);
+        if (shouldReload) void loadAll({ silent: true });
+      }
+    };
+
+    applyFromSearch(window.location.search, false);
+
+    const onPopState = () => applyFromSearch(window.location.search, true);
+    window.addEventListener('popstate', onPopState);
+
+    const onSwMessage = (event: MessageEvent) => {
+      const data = event.data as {
+        type?: string;
+        itemId?: string | null;
+        workspaceSlug?: string | null;
+      } | null;
+      if (!data || data.type !== 'PUSH_OPEN_TASK') return;
+      clearAppBadgeSafely();
+      if (data.workspaceSlug) {
+        setSelectedWorkspace(data.workspaceSlug.toLowerCase());
+      }
+      if (data.itemId) {
+        setSearchQuery('');
+        setFocusedItemId(data.itemId);
+      }
+      void loadAll({ silent: true });
+    };
+
+    navigator.serviceWorker?.addEventListener('message', onSwMessage);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      navigator.serviceWorker?.removeEventListener('message', onSwMessage);
+    };
+  }, [loadAll]);
+
+  // Ensure a deep-linked task is visible under the active workspace/status filters
+  useEffect(() => {
+    if (!focusedItemId || items.length === 0) return;
+    const target = items.find((i) => i.id === focusedItemId);
+    if (!target) return;
+    if (selectedWorkspace !== 'all' && selectedWorkspace !== target.workspaceSlug) {
+      setSelectedWorkspace('all');
+    }
+    if (target.status === 'done' && statusFilter === 'active') {
+      setStatusFilter('all');
+    } else if (target.status !== 'done' && statusFilter === 'done') {
+      setStatusFilter('active');
+    }
+    // Strip ?item= once matched so subsequent manual refreshes stay clean
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('item')) {
+      url.searchParams.delete('item');
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+  }, [focusedItemId, items, selectedWorkspace, statusFilter]);
+
   const pull = usePullToRefresh({
     onRefresh: () => loadAll({ silent: true }),
-    enabled: !showClientManager,
+    enabled: !showClientManager && !showNotifications,
   });
 
   const workspaceMap = useMemo(() => {
@@ -377,7 +492,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
             <BrandLockup size="md" />
 
             <div
-              className="flex items-center gap-3 text-[13px] font-medium"
+              className="flex items-center gap-2 text-[13px] font-medium sm:gap-3"
               style={{ color: 'var(--text-secondary)' }}
             >
               <button
@@ -403,10 +518,30 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
 
               <button
                 type="button"
+                onClick={() => setShowNotifications(true)}
+                aria-label="Notification settings"
+                title={pushEnabled ? 'Notifications enabled' : 'Enable notifications'}
+                className="relative flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full transition-opacity hover:opacity-100 active:scale-90"
+                style={{
+                  backgroundColor: 'var(--glass-subtle)',
+                  color: pushEnabled ? 'var(--text-primary)' : undefined,
+                }}
+              >
+                {pushEnabled ? <BellRing size={13} /> : <Bell size={13} />}
+                {pushEnabled && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-emerald-500 ring-1 ring-white/80 dark:ring-black/80"
+                  />
+                )}
+              </button>
+
+              <button
+                type="button"
                 onClick={() => void loadAll()}
                 aria-label="Refresh queue"
                 title="Refresh"
-                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-opacity hover:opacity-100 active:scale-90"
+                className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full transition-opacity hover:opacity-100 active:scale-90"
                 style={{ backgroundColor: 'var(--glass-subtle)' }}
               >
                 <RefreshCw size={13} className={isLoading ? 'animate-spin' : ''} />
@@ -830,6 +965,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
                         onRemoveNoteImage={handleRemoveNoteImage}
                         onToggleNoteReaction={handleToggleNoteReaction}
                         onToggleScreenshotReaction={handleToggleScreenshotReaction}
+                        autoExpand={focusedItemId === item.id}
                       />
                     ))}
                   </div>
@@ -886,6 +1022,15 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
           onCreate={handleCreateWorkspace}
           onUpdate={handleUpdateWorkspace}
           onDelete={handleDeleteWorkspace}
+        />
+
+        <PushNotificationModal
+          open={showNotifications}
+          onClose={() => {
+            setShowNotifications(false);
+            void refreshPushEnabled();
+          }}
+          onStatusChange={setPushEnabled}
         />
       </div>
     </AdminAuthGate>

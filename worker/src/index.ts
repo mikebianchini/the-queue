@@ -23,6 +23,14 @@ import {
 } from './intake';
 import { handleMcpRequest } from './mcp';
 import { handleClientMcpRequest, keysMatch, mcpKeySecretName } from './clientMcp';
+import {
+  deletePushSubscription,
+  getOrCreateVapidConfig,
+  getPushStatus,
+  notifyBuilders,
+  upsertPushSubscription,
+  validatePushSubscriptionInput,
+} from './push';
 
 export interface Env {
   DB: D1Database;
@@ -30,6 +38,9 @@ export interface Env {
   GEMINI_API_KEY?: string;
   GITHUB_TOKEN?: string;
   ALLOWED_ORIGIN?: string;
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_JWK?: string;
+  VAPID_SUBJECT?: string;
 }
 
 interface WorkspaceRow {
@@ -510,8 +521,18 @@ async function addNoteInDb(
   return updated ? { item: updated, note } : null;
 }
 
+function scheduleBackground(
+  ctx: ExecutionContext | undefined,
+  promise: Promise<unknown>,
+): void {
+  const safe = promise.catch(() => undefined);
+  if (ctx && typeof ctx.waitUntil === 'function') {
+    ctx.waitUntil(safe);
+  }
+}
+
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const origin = env.ALLOWED_ORIGIN || '*';
 
@@ -630,6 +651,61 @@ export default {
       // Health check
       if (url.pathname === '/api/health') {
         return jsonResponse({ ok: true, service: 'the-queue' }, 200, origin);
+      }
+
+      // GET /api/push/public-key (VAPID public key for browser PushManager.subscribe)
+      if (url.pathname === '/api/push/public-key' && request.method === 'GET') {
+        const vapid = await getOrCreateVapidConfig(env.DB, env);
+        return jsonResponse({ publicKey: vapid.publicKey }, 200, origin);
+      }
+
+      // GET /api/push/status?endpoint=...
+      if (url.pathname === '/api/push/status' && request.method === 'GET') {
+        const endpoint = url.searchParams.get('endpoint')?.trim() || undefined;
+        const status = await getPushStatus(env.DB, endpoint);
+        return jsonResponse(status, 200, origin);
+      }
+
+      // POST /api/push/subscribe
+      if (url.pathname === '/api/push/subscribe' && request.method === 'POST') {
+        const body = await request.json().catch(() => null);
+        const validated = validatePushSubscriptionInput(body);
+        if (!validated.ok) {
+          return jsonResponse({ error: validated.error }, 400, origin);
+        }
+        const status = await upsertPushSubscription(env.DB, validated.value);
+        return jsonResponse(status, 200, origin);
+      }
+
+      // POST /api/push/unsubscribe
+      if (url.pathname === '/api/push/unsubscribe' && request.method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as { endpoint?: string };
+        const endpoint = (body.endpoint || '').trim();
+        if (!endpoint) {
+          return jsonResponse({ error: 'endpoint is required' }, 400, origin);
+        }
+        const status = await deletePushSubscription(env.DB, endpoint);
+        return jsonResponse(status, 200, origin);
+      }
+
+      // POST /api/push/test
+      if (url.pathname === '/api/push/test' && request.method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as { endpoint?: string };
+        const targetEndpoint = body.endpoint?.trim() || undefined;
+        const result = await notifyBuilders(
+          env.DB,
+          env,
+          'test',
+          {
+            title: 'The Queue · Test Alert',
+            body: 'Notifications are live! You will get alerts when customers submit tasks or comments.',
+            url: '/admin',
+            tag: 'the-queue-test',
+            badge: 1,
+          },
+          targetEndpoint,
+        );
+        return jsonResponse(result, 200, origin);
       }
 
       // POST /api/workspaces/import-brand (Auto-pull logo, font, accent, name & tagline from website + GitHub repo)
@@ -1534,6 +1610,38 @@ export default {
           created.push(item);
         }
 
+        if (created.length > 0) {
+          const wsName =
+            existing.workspaces.find((w) => w.slug === workspaceSlug)?.name ??
+            workspaceSlug;
+          const first = created[0];
+          const hasPhoto = Boolean(body.screenshotUrl);
+          const title =
+            created.length === 1
+              ? `New task · ${wsName}`
+              : `${created.length} new tasks · ${wsName}`;
+          const messageBody =
+            created.length === 1
+              ? `${first.title}${first.description && first.description !== first.title ? ` — ${first.description}` : ''}${hasPhoto ? ' 📷' : ''}`
+              : created
+                  .slice(0, 3)
+                  .map((i) => i.title)
+                  .join(' · ') + (created.length > 3 ? ` +${created.length - 3} more` : '');
+
+          scheduleBackground(
+            ctx,
+            notifyBuilders(env.DB, env, 'new_task', {
+              title,
+              body: messageBody,
+              url: `/admin?w=${encodeURIComponent(workspaceSlug)}&item=${encodeURIComponent(first.id)}`,
+              tag: `task-${first.id}`,
+              itemId: first.id,
+              workspaceSlug,
+              badge: created.length,
+            }),
+          );
+        }
+
         return jsonResponse(
           {
             created,
@@ -1738,6 +1846,29 @@ export default {
         });
         if (!result) {
           return jsonResponse({ error: 'Item not found' }, 404, origin);
+        }
+        if (author === 'client') {
+          const wsRow = await env.DB
+            .prepare('SELECT name FROM workspaces WHERE slug = ?')
+            .bind(result.item.workspaceSlug)
+            .first<{ name: string }>()
+            .catch(() => null);
+          const wsName = wsRow?.name || result.note.authorName || result.item.workspaceSlug;
+          const commentPreview = text
+            ? `${text}${imageUrl ? ' 📷' : ''}`
+            : 'Sent an image 📷';
+          scheduleBackground(
+            ctx,
+            notifyBuilders(env.DB, env, 'client_comment', {
+              title: `New comment · ${wsName}`,
+              body: `"${result.item.title}": ${commentPreview}`,
+              url: `/admin?w=${encodeURIComponent(result.item.workspaceSlug)}&item=${encodeURIComponent(id)}`,
+              tag: `note-${result.note.id}`,
+              itemId: id,
+              workspaceSlug: result.item.workspaceSlug,
+              badge: 1,
+            }),
+          );
         }
         const refreshed = await refreshItemDescriptionFromNotesAndComments(
           env.DB,

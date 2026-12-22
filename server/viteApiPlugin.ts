@@ -352,6 +352,55 @@ export function queueApiPlugin(): Plugin {
             return sendJson(res, 200, { deleted: true });
           }
 
+          // /api/push/* local dev stubs (real Web Push runs on the deployed HTTPS Worker)
+          if (req.method === 'GET' && url.pathname === '/api/push/public-key') {
+            return sendJson(res, 200, { publicKey: null, localDev: true });
+          }
+
+          if (req.method === 'GET' && url.pathname === '/api/push/status') {
+            return sendJson(res, 200, {
+              subscribed: false,
+              subscriptionCount: 0,
+              notifyNewTasks: true,
+              notifyClientComments: true,
+              localDev: true,
+            });
+          }
+
+          if (req.method === 'POST' && url.pathname === '/api/push/subscribe') {
+            const body = await readJsonBody<{
+              notifyNewTasks?: boolean;
+              notifyClientComments?: boolean;
+            }>(req);
+            return sendJson(res, 200, {
+              subscribed: false,
+              subscriptionCount: 0,
+              notifyNewTasks: body.notifyNewTasks ?? true,
+              notifyClientComments: body.notifyClientComments ?? true,
+              localDev: true,
+            });
+          }
+
+          if (req.method === 'POST' && url.pathname === '/api/push/unsubscribe') {
+            return sendJson(res, 200, {
+              subscribed: false,
+              subscriptionCount: 0,
+              notifyNewTasks: true,
+              notifyClientComments: true,
+              localDev: true,
+            });
+          }
+
+          if (req.method === 'POST' && url.pathname === '/api/push/test') {
+            return sendJson(res, 200, {
+              sent: 0,
+              failed: 0,
+              pruned: 0,
+              errors: ['Web Push sends from the deployed HTTPS app (not local Vite dev).'],
+              localDev: true,
+            });
+          }
+
           // POST /api/reset (convenience for local testing)
           if (req.method === 'POST' && url.pathname === '/api/reset') {
             return sendJson(res, 200, resetStore());
