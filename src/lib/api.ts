@@ -1,11 +1,14 @@
 import type {
   AgentDispatch,
   DispatchAgent,
+  EmailSettingsResponse,
   IntakeResponse,
   NoteAuthor,
   QueueItem,
   QueuePayload,
+  SendEmailUpdateResponse,
   TaskNote,
+  UpdateEmailConfigInput,
   UpdateItemPatch,
   UpsertWorkspaceInput,
   Workspace,
@@ -104,7 +107,19 @@ export async function submitIntake(params: {
       notes: [],
       createdAt: now,
       updatedAt: now,
+      startedAt: null,
       completedAt: null,
+      events: [
+        {
+          id: `evt-${Date.now()}-${idx}`,
+          type: 'created',
+          fromStatus: null,
+          toStatus: 'later',
+          actor: 'client',
+          detail: null,
+          createdAt: now,
+        },
+      ],
     }));
 
     local.items = [...created, ...local.items];
@@ -159,7 +174,19 @@ export async function createTaskApi(params: {
       notes: [],
       createdAt: now,
       updatedAt: now,
+      startedAt: params.status === 'building' ? now : null,
       completedAt: params.status === 'done' ? now : null,
+      events: [
+        {
+          id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          type: 'created',
+          fromStatus: null,
+          toStatus: params.status,
+          actor: 'builder',
+          detail: null,
+          createdAt: now,
+        },
+      ],
     };
     local.items = [item, ...local.items];
     writeLocalFallback(local);
@@ -184,14 +211,32 @@ export async function patchItem(id: string, patch: UpdateItemPatch): Promise<Que
     const existing = local.items[idx];
     const now = new Date().toISOString();
     const nextStatus = patch.status ?? existing.status;
+    let startedAt = existing.startedAt ?? null;
+    const nextEvents = [...(existing.events ?? [])];
+    if (nextStatus !== existing.status) {
+      nextEvents.push({
+        id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        type: 'status_changed',
+        fromStatus: existing.status,
+        toStatus: nextStatus,
+        actor: 'builder',
+        detail: null,
+        createdAt: now,
+      });
+      if (nextStatus === 'building' && !startedAt) {
+        startedAt = now;
+      }
+    }
     const updated: QueueItem = {
       ...existing,
       ...patch,
       status: nextStatus,
+      startedAt,
       completedAt:
         nextStatus === 'done'
           ? existing.completedAt ?? now
           : null,
+      events: nextEvents,
       updatedAt: now,
     };
     local.items[idx] = updated;
@@ -297,6 +342,8 @@ export async function createWorkspaceApi(
       subtitle: input.subtitle?.trim() || undefined,
       logoUrl: input.logoUrl ?? null,
       titleFont: input.titleFont?.trim() || undefined,
+      contactEmails: input.contactEmails,
+      emailAutoNotify: input.emailAutoNotify,
     };
     local.workspaces = [...local.workspaces.filter((w) => w.slug !== slug), ws];
     writeLocalFallback(local);
@@ -327,6 +374,14 @@ export async function updateWorkspaceApi(
       subtitle: patch.subtitle?.trim() || undefined,
       logoUrl: patch.logoUrl !== undefined ? patch.logoUrl : local.workspaces[idx].logoUrl,
       titleFont: patch.titleFont?.trim() || undefined,
+      contactEmails:
+        patch.contactEmails !== undefined
+          ? patch.contactEmails
+          : local.workspaces[idx].contactEmails,
+      emailAutoNotify:
+        patch.emailAutoNotify !== undefined
+          ? patch.emailAutoNotify
+          : local.workspaces[idx].emailAutoNotify,
     };
     local.workspaces[idx] = updated;
     writeLocalFallback(local);
@@ -690,6 +745,66 @@ export async function sendTestPushApi(endpoint?: string | null): Promise<PushTes
     throw new Error(err.error || `HTTP ${res.status}`);
   }
   return (await res.json()) as PushTestResponse;
+}
+
+export async function fetchEmailSettings(): Promise<EmailSettingsResponse> {
+  const res = await fetch(`${API_BASE}/api/email/config`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return (await res.json()) as EmailSettingsResponse;
+}
+
+export async function updateEmailConfigApi(
+  input: UpdateEmailConfigInput,
+): Promise<EmailSettingsResponse> {
+  const res = await fetch(`${API_BASE}/api/email/config`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  return (await res.json()) as EmailSettingsResponse;
+}
+
+export async function sendTestEmailApi(to: string): Promise<SendEmailUpdateResponse> {
+  const res = await fetch(`${API_BASE}/api/email/test`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ to }),
+  });
+  const data = (await res.json().catch(() => ({}))) as SendEmailUpdateResponse;
+  if (!res.ok && !data.error) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  return {
+    ...data,
+    ok: Boolean(res.ok && data.ok),
+  };
+}
+
+export async function sendEmailUpdateApi(params: {
+  workspaceSlug: string;
+  itemId?: string | null;
+  to?: string[];
+  subject?: string;
+  customMessage?: string | null;
+  saveRecipientsToWorkspace?: boolean;
+}): Promise<SendEmailUpdateResponse> {
+  const res = await fetch(`${API_BASE}/api/email/send`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = (await res.json().catch(() => ({}))) as SendEmailUpdateResponse;
+  if (!res.ok && !data.error) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  return {
+    ...data,
+    ok: Boolean(res.ok && data.ok),
+  };
 }
 
 export async function removeItem(id: string): Promise<void> {

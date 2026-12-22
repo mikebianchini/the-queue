@@ -34,6 +34,8 @@ export interface Workspace {
   googleFontUrl?: string;
   claudeProjectUrl?: string;
   claudeFireUrl?: string;
+  contactEmails?: string[];
+  emailAutoNotify?: boolean;
 }
 
 export interface UpsertWorkspaceInput {
@@ -49,6 +51,54 @@ export interface UpsertWorkspaceInput {
   googleFontUrl?: string | null;
   claudeProjectUrl?: string | null;
   claudeFireUrl?: string | null;
+  contactEmails?: string[];
+  emailAutoNotify?: boolean;
+}
+
+export type EmailTrigger = 'shipped' | 'started' | 'builder_note' | 'manual' | 'digest';
+
+export interface WorkspaceEmailSettings {
+  emails: string[];
+  autoNotify: boolean;
+}
+
+export interface EmailSettingsResponse {
+  configured: boolean;
+  hasApiKey: boolean;
+  apiKeySource: 'ui' | 'env' | null;
+  fromEmail: string;
+  fromName: string;
+  replyTo: string;
+  timezone: string;
+  autoEnabled: boolean;
+  notifyOnShipped: boolean;
+  notifyOnStarted: boolean;
+  notifyOnBuilderNote: boolean;
+  lastSentAt: string | null;
+  lastError: string | null;
+  workspaces: Record<string, WorkspaceEmailSettings>;
+  localDev?: boolean;
+}
+
+export interface UpdateEmailConfigInput {
+  resendApiKey?: string | null;
+  fromEmail?: string;
+  fromName?: string;
+  replyTo?: string;
+  timezone?: string;
+  autoEnabled?: boolean;
+  notifyOnShipped?: boolean;
+  notifyOnStarted?: boolean;
+  notifyOnBuilderNote?: boolean;
+}
+
+export interface SendEmailUpdateResponse {
+  ok: boolean;
+  id?: string;
+  sentTo?: string[];
+  error?: string;
+  item?: QueueItem;
+  localDev?: boolean;
 }
 
 export interface ExtractedBrand {
@@ -84,6 +134,20 @@ export interface AgentDispatch {
   updatedAt: string;
 }
 
+export type TaskEventType = 'created' | 'status_changed' | 'dispatched' | 'emailed';
+
+export type TaskEventActor = 'client' | 'builder' | 'agent';
+
+export interface TaskEvent {
+  id: string;
+  type: TaskEventType;
+  fromStatus?: ItemStatus | null;
+  toStatus?: ItemStatus | null;
+  actor: TaskEventActor;
+  detail?: string | null;
+  createdAt: string;
+}
+
 export interface QueueItem {
   id: string;
   workspaceSlug: string;
@@ -103,7 +167,9 @@ export interface QueueItem {
   notes: TaskNote[];
   createdAt: string;
   updatedAt: string;
+  startedAt?: string | null;
   completedAt: string | null;
+  events?: TaskEvent[];
 }
 
 export interface IntakeResponse {

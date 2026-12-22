@@ -22,6 +22,7 @@ import {
   createWorkspaceApi,
   deleteTaskNote,
   deleteWorkspaceApi,
+  fetchEmailSettings,
   fetchPushStatus,
   fetchQueue,
   patchItem,
@@ -46,6 +47,7 @@ import { usePullToRefresh } from '../../lib/usePullToRefresh';
 import { PullToRefreshIndicator } from '../PullToRefreshIndicator';
 import { CATEGORY_META, CategoryIcon, StatusIcon } from '../TaskMetaIcons';
 import type {
+  EmailSettingsResponse,
   ItemStatus,
   QueueItem,
   UpdateItemPatch,
@@ -56,6 +58,7 @@ import { BrandLockup } from '../BrandLockup';
 import { AdminAuthGate } from './AdminAuthGate';
 import { AdminItemRow } from './AdminItemRow';
 import { ClientManagerModal } from './ClientManagerModal';
+import { EmailUpdateModal } from './EmailUpdateModal';
 import { PushNotificationModal } from './PushNotificationModal';
 
 type StatusFilter = 'active' | 'done' | 'all';
@@ -74,7 +77,14 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [showClientManager, setShowClientManager] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [notificationsTab, setNotificationsTab] = useState<'push' | 'email'>('push');
   const [pushEnabled, setPushEnabled] = useState(false);
+  const [emailSettings, setEmailSettings] = useState<EmailSettingsResponse | null>(null);
+  const [emailSettingsLoading, setEmailSettingsLoading] = useState(false);
+  const [emailModalTarget, setEmailModalTarget] = useState<{
+    workspace: Workspace;
+    item?: QueueItem | null;
+  } | null>(null);
   const [focusedItemId, setFocusedItemId] = useState<string | null>(null);
   const [clientMenuOpen, setClientMenuOpen] = useState(false);
   const [newTaskTitle, setNewTaskTitle] = useState('');
@@ -110,9 +120,22 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
     }
   }, []);
 
+  const loadEmailSettings = useCallback(async () => {
+    setEmailSettingsLoading(true);
+    try {
+      const data = await fetchEmailSettings();
+      setEmailSettings(data);
+    } catch {
+      // Keep prior settings if unreachable
+    } finally {
+      setEmailSettingsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadAll();
-  }, [loadAll]);
+    void loadEmailSettings();
+  }, [loadAll, loadEmailSettings]);
 
   const refreshPushEnabled = useCallback(async () => {
     if (!isPushSupported()) {
@@ -219,14 +242,27 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
 
   const pull = usePullToRefresh({
     onRefresh: () => loadAll({ silent: true }),
-    enabled: !showClientManager && !showNotifications,
+    enabled: !showClientManager && !showNotifications && !emailModalTarget,
   });
+
+  const enrichedWorkspaces = useMemo(() => {
+    const emailMap = emailSettings?.workspaces ?? {};
+    return workspaces.map((ws) => {
+      const es = emailMap[ws.slug];
+      if (!es) return ws;
+      return {
+        ...ws,
+        contactEmails: es.emails,
+        emailAutoNotify: es.autoNotify,
+      };
+    });
+  }, [workspaces, emailSettings]);
 
   const workspaceMap = useMemo(() => {
     const map = new Map<string, Workspace>();
-    for (const w of workspaces) map.set(w.slug, w);
+    for (const w of enrichedWorkspaces) map.set(w.slug, w);
     return map;
-  }, [workspaces]);
+  }, [enrichedWorkspaces]);
 
   const workspaceScopedItems = useMemo(() => {
     return selectedWorkspace === 'all'
@@ -251,10 +287,15 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
           item.category.toLowerCase().includes(q)
         );
       })
-      .sort(
-        (a, b) =>
-          new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
-      );
+      .sort((a, b) => {
+        if (statusFilter === 'done') {
+          return (
+            new Date(b.completedAt ?? b.updatedAt).getTime() -
+            new Date(a.completedAt ?? a.updatedAt).getTime()
+          );
+        }
+        return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+      });
   }, [workspaceScopedItems, statusFilter, searchQuery]);
 
   const groupedSections = useMemo(() => {
@@ -276,8 +317,25 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
   }, [filteredItems]);
 
   const handleUpdate = async (id: string, patch: UpdateItemPatch) => {
+    const now = new Date().toISOString();
     setItems((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        const nextStatus = patch.status ?? item.status;
+        return {
+          ...item,
+          ...patch,
+          startedAt:
+            nextStatus === 'building' && !item.startedAt ? now : item.startedAt,
+          completedAt:
+            nextStatus === 'done'
+              ? item.status === 'done'
+                ? item.completedAt
+                : now
+              : null,
+          updatedAt: now,
+        };
+      }),
     );
     try {
       const updated = await patchItem(id, patch);
@@ -395,6 +453,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
     const ws = await createWorkspaceApi(input);
     setWorkspaces((prev) => [...prev.filter((w) => w.slug !== ws.slug), ws]);
     setSelectedWorkspace(ws.slug);
+    void loadEmailSettings();
   };
 
   const handleUpdateWorkspace = async (
@@ -405,6 +464,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
     setWorkspaces((prev) =>
       prev.map((w) => (w.slug === updated.slug ? updated : w)),
     );
+    void loadEmailSettings();
   };
 
   const handleDeleteWorkspace = async (slug: string) => {
@@ -414,6 +474,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
     if (selectedWorkspace === slug) {
       setSelectedWorkspace('all');
     }
+    void loadEmailSettings();
   };
 
   useEffect(() => {
@@ -518,17 +579,27 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
 
               <button
                 type="button"
-                onClick={() => setShowNotifications(true)}
-                aria-label="Notification settings"
-                title={pushEnabled ? 'Notifications enabled' : 'Enable notifications'}
+                onClick={() => {
+                  setNotificationsTab('push');
+                  setShowNotifications(true);
+                }}
+                aria-label="Notifications & email settings"
+                title={
+                  pushEnabled || (emailSettings?.configured && emailSettings?.autoEnabled)
+                    ? 'Notifications & email settings (active)'
+                    : 'Notifications & email settings'
+                }
                 className="relative flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full transition-opacity hover:opacity-100 active:scale-90"
                 style={{
                   backgroundColor: 'var(--glass-subtle)',
-                  color: pushEnabled ? 'var(--text-primary)' : undefined,
+                  color:
+                    pushEnabled || (emailSettings?.configured && emailSettings?.autoEnabled)
+                      ? 'var(--text-primary)'
+                      : undefined,
                 }}
               >
                 {pushEnabled ? <BellRing size={13} /> : <Bell size={13} />}
-                {pushEnabled && (
+                {(pushEnabled || (emailSettings?.configured && emailSettings?.autoEnabled)) && (
                   <span
                     aria-hidden="true"
                     className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-emerald-500 ring-1 ring-white/80 dark:ring-black/80"
@@ -965,6 +1036,15 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
                         onRemoveNoteImage={handleRemoveNoteImage}
                         onToggleNoteReaction={handleToggleNoteReaction}
                         onToggleScreenshotReaction={handleToggleScreenshotReaction}
+                        onEmailUpdate={(targetItem) =>
+                          setEmailModalTarget({
+                            workspace: workspaceMap.get(targetItem.workspaceSlug) ?? {
+                              slug: targetItem.workspaceSlug,
+                              name: targetItem.workspaceSlug,
+                            },
+                            item: targetItem,
+                          })
+                        }
                         autoExpand={focusedItemId === item.id}
                       />
                     ))}
@@ -1017,7 +1097,18 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
 
         <ClientManagerModal
           open={showClientManager}
-          workspaces={workspaces}
+          workspaces={enrichedWorkspaces}
+          emailSettings={emailSettings}
+          onOpenEmailSettings={() => {
+            setShowClientManager(false);
+            setNotificationsTab('email');
+            setShowNotifications(true);
+            void loadEmailSettings();
+          }}
+          onEmailClientDigest={(ws) => {
+            setShowClientManager(false);
+            setEmailModalTarget({ workspace: ws, item: null });
+          }}
           onClose={() => setShowClientManager(false)}
           onCreate={handleCreateWorkspace}
           onUpdate={handleUpdateWorkspace}
@@ -1026,11 +1117,42 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
 
         <PushNotificationModal
           open={showNotifications}
+          initialTab={notificationsTab}
+          emailSettings={emailSettings}
+          emailSettingsLoading={emailSettingsLoading}
+          onEmailSettingsChange={setEmailSettings}
           onClose={() => {
             setShowNotifications(false);
             void refreshPushEnabled();
           }}
           onStatusChange={setPushEnabled}
+        />
+
+        <EmailUpdateModal
+          open={Boolean(emailModalTarget)}
+          workspace={emailModalTarget?.workspace ?? null}
+          item={emailModalTarget?.item ?? null}
+          workspaceItems={
+            emailModalTarget
+              ? items.filter((i) => i.workspaceSlug === emailModalTarget.workspace.slug)
+              : []
+          }
+          emailSettings={emailSettings}
+          onClose={() => setEmailModalTarget(null)}
+          onOpenEmailSettings={() => {
+            setNotificationsTab('email');
+            setShowNotifications(true);
+            void loadEmailSettings();
+          }}
+          onSentItem={(updatedItem) => {
+            setItems((prev) =>
+              prev.map((i) => (i.id === updatedItem.id ? updatedItem : i)),
+            );
+            void loadEmailSettings();
+          }}
+          onRecipientsSaved={() => {
+            void loadEmailSettings();
+          }}
         />
       </div>
     </AdminAuthGate>

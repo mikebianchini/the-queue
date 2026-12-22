@@ -5,6 +5,7 @@ import {
   BellRing,
   CheckCircle2,
   Loader2,
+  Mail,
   Send,
   Smartphone,
   X,
@@ -23,18 +24,29 @@ import {
   isStandalonePwa,
   updatePushPreferences,
 } from '../../lib/pushNotifications';
+import type { EmailSettingsResponse } from '../../types/queue';
+import { EmailSettingsPanel } from './EmailSettingsPanel';
 
 interface PushNotificationModalProps {
   open: boolean;
   onClose: () => void;
   onStatusChange?: (subscribed: boolean) => void;
+  initialTab?: 'push' | 'email';
+  emailSettings?: EmailSettingsResponse | null;
+  emailSettingsLoading?: boolean;
+  onEmailSettingsChange?: (next: EmailSettingsResponse) => void;
 }
 
 export const PushNotificationModal: React.FC<PushNotificationModalProps> = ({
   open,
   onClose,
   onStatusChange,
+  initialTab = 'push',
+  emailSettings = null,
+  emailSettingsLoading = false,
+  onEmailSettingsChange,
 }) => {
+  const [activeTab, setActiveTab] = useState<'push' | 'email'>(initialTab);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<'enable' | 'disable' | 'test' | 'prefs' | null>(null);
   const [supported, setSupported] = useState(true);
@@ -92,8 +104,9 @@ export const PushNotificationModal: React.FC<PushNotificationModalProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    setActiveTab(initialTab);
     void loadState();
-  }, [open, loadState]);
+  }, [open, initialTab, loadState]);
 
   useEffect(() => {
     if (!open) return;
@@ -270,49 +283,116 @@ export const PushNotificationModal: React.FC<PushNotificationModalProps> = ({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Push Notifications"
+        aria-label="Notifications and Email Settings"
         onClick={(e) => e.stopPropagation()}
         className="liquid-glass-sheet flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-[28px]"
       >
         {/* Header */}
         <div
-          className="flex items-center justify-between px-6 py-4"
+          className="space-y-3 px-6 py-4"
           style={{ borderBottom: '1px solid var(--glass-divider)' }}
         >
-          <div className="flex items-center gap-2.5">
-            <span
-              className="flex h-8 w-8 items-center justify-center rounded-full"
-              style={{
-                backgroundColor: subscribed ? 'rgba(16, 185, 129, 0.14)' : 'var(--glass-subtle)',
-                color: subscribed ? '#10b981' : 'var(--text-primary)',
-              }}
-            >
-              {subscribed ? <BellRing size={16} strokeWidth={2.2} /> : <Bell size={16} strokeWidth={2.2} />}
-            </span>
-            <div>
-              <h2 className="text-[15.5px] font-semibold tracking-[-0.015em]" style={{ color: 'var(--text-primary)' }}>
-                Notifications
-              </h2>
-              <p className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
-                Instant lock-screen alerts on this device
-              </p>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <span
+                className="flex h-8 w-8 items-center justify-center rounded-full"
+                style={{
+                  backgroundColor:
+                    activeTab === 'email'
+                      ? emailSettings?.configured
+                        ? 'rgba(16, 185, 129, 0.14)'
+                        : 'rgba(14, 165, 233, 0.14)'
+                      : subscribed
+                        ? 'rgba(16, 185, 129, 0.14)'
+                        : 'var(--glass-subtle)',
+                  color:
+                    activeTab === 'email'
+                      ? emailSettings?.configured
+                        ? '#10b981'
+                        : '#0284c7'
+                      : subscribed
+                        ? '#10b981'
+                        : 'var(--text-primary)',
+                }}
+              >
+                {activeTab === 'email' ? (
+                  <Mail size={15.5} strokeWidth={2.2} />
+                ) : subscribed ? (
+                  <BellRing size={16} strokeWidth={2.2} />
+                ) : (
+                  <Bell size={16} strokeWidth={2.2} />
+                )}
+              </span>
+              <div>
+                <h2 className="text-[15.5px] font-semibold tracking-[-0.015em]" style={{ color: 'var(--text-primary)' }}>
+                  {activeTab === 'email' ? 'Client Emails' : 'Notifications'}
+                </h2>
+                <p className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
+                  {activeTab === 'email'
+                    ? 'Automatic & manual updates via Resend'
+                    : 'Instant lock-screen alerts on this device'}
+                </p>
+              </div>
             </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close notifications modal"
+              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-opacity hover:opacity-80"
+              style={{ backgroundColor: 'var(--glass-subtle)', color: 'var(--text-secondary)' }}
+            >
+              <X size={14} />
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close notifications modal"
-            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-opacity hover:opacity-80"
-            style={{ backgroundColor: 'var(--glass-subtle)', color: 'var(--text-secondary)' }}
-          >
-            <X size={14} />
-          </button>
+          {/* Segmented Pill Switcher */}
+          <div className="liquid-glass-well grid grid-cols-2 rounded-full p-[3px]">
+            <button
+              type="button"
+              onClick={() => setActiveTab('push')}
+              className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full py-1.5 text-[12px] font-semibold transition-all ${
+                activeTab === 'push' ? 'liquid-glass-thumb' : ''
+              }`}
+              style={{
+                color: activeTab === 'push' ? 'var(--text-primary)' : 'var(--text-secondary)',
+              }}
+            >
+              <Bell size={12.5} strokeWidth={2.2} />
+              <span>My Alerts</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('email')}
+              className={`relative inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full py-1.5 text-[12px] font-semibold transition-all ${
+                activeTab === 'email' ? 'liquid-glass-thumb' : ''
+              }`}
+              style={{
+                color: activeTab === 'email' ? 'var(--text-primary)' : 'var(--text-secondary)',
+              }}
+            >
+              <Mail size={12.5} strokeWidth={2.2} />
+              <span>Client Emails</span>
+              {emailSettings?.configured && emailSettings?.autoEnabled && (
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 rounded-full bg-emerald-500"
+                />
+              )}
+            </button>
+          </div>
         </div>
 
         {/* Body */}
         <div className="space-y-4 overflow-y-auto px-6 py-5">
-          {loading ? (
+          {activeTab === 'email' ? (
+            <EmailSettingsPanel
+              settings={emailSettings}
+              loading={emailSettingsLoading}
+              onSettingsChange={(next) => onEmailSettingsChange?.(next)}
+            />
+          ) : loading ? (
             <div className="flex items-center justify-center py-8">
               <Loader2 size={20} className="animate-spin" style={{ color: 'var(--text-tertiary)' }} />
             </div>

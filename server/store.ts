@@ -1,20 +1,54 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
+  EmailSettingsResponse,
   NoteAuthor,
   QueueItem,
   QueuePayload,
   TaskNote,
+  UpdateEmailConfigInput,
   UpdateItemPatch,
+  WorkspaceEmailSettings,
 } from '../src/types/queue';
 import { createSeedItems, SEED_WORKSPACES } from '../src/lib/seed';
+import { parseEmailList } from '../src/lib/emailDraft';
 
 const DB_PATH = path.resolve(process.cwd(), 'server', '.local-db.json');
+
+interface LocalEmailConfig {
+  resendApiKey: string | null;
+  fromEmail: string;
+  fromName: string;
+  replyTo: string;
+  timezone: string;
+  autoEnabled: boolean;
+  notifyOnShipped: boolean;
+  notifyOnStarted: boolean;
+  notifyOnBuilderNote: boolean;
+  lastSentAt: string | null;
+  lastError: string | null;
+}
 
 interface StoreData {
   workspaces: typeof SEED_WORKSPACES;
   items: QueueItem[];
+  emailConfig?: LocalEmailConfig;
+  workspaceEmails?: Record<string, WorkspaceEmailSettings>;
 }
+
+const DEFAULT_LOCAL_EMAIL_CONFIG: LocalEmailConfig = {
+  resendApiKey: null,
+  fromEmail: '',
+  fromName: 'The Queue',
+  replyTo: '',
+  timezone: 'America/Los_Angeles',
+  autoEnabled: true,
+  notifyOnShipped: true,
+  notifyOnStarted: true,
+  notifyOnBuilderNote: true,
+  lastSentAt: null,
+  lastError: null,
+};
 
 let memoryStore: StoreData | null = null;
 
@@ -31,11 +65,13 @@ function loadStore(): StoreData {
           const seedWs = SEED_WORKSPACES.find((s) => s.slug === ws.slug);
           return seedWs ? { ...seedWs, ...ws, logoUrl: ws.logoUrl ?? seedWs.logoUrl, titleFont: ws.titleFont ?? seedWs.titleFont } : ws;
         });
-        // Ensure legacy local items always have notes array and sortOrder
+        // Ensure legacy local items always have notes array, sortOrder, events, and startedAt
         parsed.items = parsed.items.map((item, idx) => ({
           ...item,
           sortOrder: typeof item.sortOrder === 'number' ? item.sortOrder : idx,
           notes: Array.isArray(item.notes) ? item.notes : [],
+          events: Array.isArray(item.events) ? item.events : [],
+          startedAt: item.startedAt ?? (item.status === 'building' ? item.updatedAt : null),
         }));
         memoryStore = parsed;
         return memoryStore;
@@ -68,8 +104,14 @@ export function getQueue(workspaceSlug?: string): QueuePayload {
     ? data.items.filter((item) => item.workspaceSlug === workspaceSlug)
     : data.items;
 
+  // Never expose client contact emails on /api/items payloads (parity with Worker)
+  const workspaces = data.workspaces.map((ws) => {
+    const { contactEmails: _emails, emailAutoNotify: _auto, ...rest } = ws;
+    return rest;
+  });
+
   return {
-    workspaces: data.workspaces,
+    workspaces,
     items,
   };
 }
@@ -85,6 +127,116 @@ export function ensureWorkspace(slug: string): void {
   }
 }
 
+export function getLocalEmailSettings(): EmailSettingsResponse {
+  const data = loadStore();
+  const cfg = { ...DEFAULT_LOCAL_EMAIL_CONFIG, ...(data.emailConfig ?? {}) };
+  const hasApiKey = Boolean(cfg.resendApiKey?.trim());
+  const fromEmail = cfg.fromEmail.trim();
+  return {
+    configured: Boolean(hasApiKey && fromEmail),
+    hasApiKey,
+    apiKeySource: hasApiKey ? 'ui' : null,
+    fromEmail,
+    fromName: cfg.fromName || 'The Queue',
+    replyTo: cfg.replyTo || '',
+    timezone: cfg.timezone || 'America/Los_Angeles',
+    autoEnabled: cfg.autoEnabled,
+    notifyOnShipped: cfg.notifyOnShipped,
+    notifyOnStarted: cfg.notifyOnStarted,
+    notifyOnBuilderNote: cfg.notifyOnBuilderNote,
+    lastSentAt: cfg.lastSentAt,
+    lastError: cfg.lastError,
+    workspaces: { ...(data.workspaceEmails ?? {}) },
+    localDev: true,
+  };
+}
+
+export function saveLocalEmailConfig(input: UpdateEmailConfigInput): EmailSettingsResponse {
+  const data = loadStore();
+  const current: LocalEmailConfig = { ...DEFAULT_LOCAL_EMAIL_CONFIG, ...(data.emailConfig ?? {}) };
+  if (input.resendApiKey !== undefined) {
+    current.resendApiKey = input.resendApiKey?.trim() || null;
+  }
+  if (input.fromEmail !== undefined) {
+    const cleaned = input.fromEmail.trim();
+    if (cleaned) {
+      const parsed = parseEmailList(cleaned);
+      if (parsed.invalid.length > 0 || parsed.valid.length !== 1) {
+        throw new Error('Enter a valid From Email address (e.g., updates@yourdomain.com).');
+      }
+      current.fromEmail = cleaned.includes('<') && cleaned.includes('>') ? cleaned : parsed.valid[0];
+    } else {
+      current.fromEmail = '';
+    }
+  }
+  if (input.fromName !== undefined) current.fromName = input.fromName.trim() || 'The Queue';
+  if (input.replyTo !== undefined) {
+    const cleaned = input.replyTo.trim();
+    if (cleaned) {
+      const parsed = parseEmailList(cleaned);
+      if (parsed.invalid.length > 0 || parsed.valid.length !== 1) {
+        throw new Error('Enter a valid Reply-To email address.');
+      }
+      current.replyTo = parsed.valid[0];
+    } else {
+      current.replyTo = '';
+    }
+  }
+  if (input.timezone !== undefined && input.timezone.trim()) current.timezone = input.timezone.trim();
+  if (input.autoEnabled !== undefined) current.autoEnabled = input.autoEnabled;
+  if (input.notifyOnShipped !== undefined) current.notifyOnShipped = input.notifyOnShipped;
+  if (input.notifyOnStarted !== undefined) current.notifyOnStarted = input.notifyOnStarted;
+  if (input.notifyOnBuilderNote !== undefined) current.notifyOnBuilderNote = input.notifyOnBuilderNote;
+
+  data.emailConfig = current;
+  persistStore(data);
+  return getLocalEmailSettings();
+}
+
+export function saveLocalWorkspaceEmails(
+  slug: string,
+  emails: string[],
+  autoNotify?: boolean,
+): WorkspaceEmailSettings {
+  const data = loadStore();
+  if (!data.workspaceEmails) data.workspaceEmails = {};
+  const existing = data.workspaceEmails[slug];
+  const next: WorkspaceEmailSettings = {
+    emails: parseEmailList(emails).valid,
+    autoNotify: autoNotify !== undefined ? autoNotify : (existing?.autoNotify ?? true),
+  };
+  data.workspaceEmails[slug] = next;
+  persistStore(data);
+  return next;
+}
+
+export function recordLocalTaskEmailEvent(itemId: string, detail: string): QueueItem | null {
+  const data = loadStore();
+  const idx = data.items.findIndex((i) => i.id === itemId);
+  if (idx === -1) return null;
+  const now = new Date().toISOString();
+  const existing = data.items[idx];
+  const updated: QueueItem = {
+    ...existing,
+    events: [
+      ...(existing.events ?? []),
+      {
+        id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        type: 'emailed',
+        fromStatus: existing.status,
+        toStatus: existing.status,
+        actor: 'builder',
+        detail,
+        createdAt: now,
+      },
+    ],
+    updatedAt: now,
+  };
+  data.items[idx] = updated;
+  persistStore(data);
+  return updated;
+}
+
 export function createWorkspace(input: {
   slug: string;
   name: string;
@@ -93,6 +245,8 @@ export function createWorkspace(input: {
   titleFont?: string | null;
   repoPath?: string | null;
   githubRepo?: string | null;
+  contactEmails?: string[];
+  emailAutoNotify?: boolean;
 }): StoreData['workspaces'][number] {
   const data = loadStore();
   const slug = input.slug.trim().toLowerCase().replace(/[^a-z0-9-_]/g, '');
@@ -111,8 +265,28 @@ export function createWorkspace(input: {
   } else {
     data.workspaces.push(ws);
   }
+  let emailSettings: WorkspaceEmailSettings = data.workspaceEmails?.[slug] ?? {
+    emails: [],
+    autoNotify: true,
+  };
+  if (input.contactEmails !== undefined || input.emailAutoNotify !== undefined) {
+    if (!data.workspaceEmails) data.workspaceEmails = {};
+    emailSettings = {
+      emails:
+        input.contactEmails !== undefined
+          ? parseEmailList(input.contactEmails).valid
+          : emailSettings.emails,
+      autoNotify:
+        input.emailAutoNotify !== undefined ? input.emailAutoNotify : emailSettings.autoNotify,
+    };
+    data.workspaceEmails[slug] = emailSettings;
+  }
   persistStore(data);
-  return ws;
+  return {
+    ...ws,
+    contactEmails: emailSettings.emails,
+    emailAutoNotify: emailSettings.autoNotify,
+  };
 }
 
 export function updateWorkspace(
@@ -124,6 +298,8 @@ export function updateWorkspace(
     titleFont?: string | null;
     repoPath?: string | null;
     githubRepo?: string | null;
+    contactEmails?: string[];
+    emailAutoNotify?: boolean;
   },
 ): StoreData['workspaces'][number] | null {
   const data = loadStore();
@@ -144,8 +320,28 @@ export function updateWorkspace(
       patch.githubRepo !== undefined ? patch.githubRepo?.trim() || undefined : existing.githubRepo,
   };
   data.workspaces[idx] = updated;
+  let emailSettings: WorkspaceEmailSettings = data.workspaceEmails?.[slug] ?? {
+    emails: [],
+    autoNotify: true,
+  };
+  if (patch.contactEmails !== undefined || patch.emailAutoNotify !== undefined) {
+    if (!data.workspaceEmails) data.workspaceEmails = {};
+    emailSettings = {
+      emails:
+        patch.contactEmails !== undefined
+          ? parseEmailList(patch.contactEmails).valid
+          : emailSettings.emails,
+      autoNotify:
+        patch.emailAutoNotify !== undefined ? patch.emailAutoNotify : emailSettings.autoNotify,
+    };
+    data.workspaceEmails[slug] = emailSettings;
+  }
   persistStore(data);
-  return updated;
+  return {
+    ...updated,
+    contactEmails: emailSettings.emails,
+    emailAutoNotify: emailSettings.autoNotify,
+  };
 }
 
 export function deleteWorkspace(slug: string): boolean {
@@ -153,6 +349,9 @@ export function deleteWorkspace(slug: string): boolean {
   const before = data.workspaces.length;
   data.workspaces = data.workspaces.filter((w) => w.slug !== slug);
   data.items = data.items.filter((i) => i.workspaceSlug !== slug);
+  if (data.workspaceEmails) {
+    delete data.workspaceEmails[slug];
+  }
   if (data.workspaces.length !== before) {
     persistStore(data);
     return true;
@@ -183,11 +382,30 @@ export function updateItem(id: string, patch: UpdateItemPatch): QueueItem | null
     completedAt = null;
   }
 
+  let startedAt = existing.startedAt ?? null;
+  const nextEvents = [...(existing.events ?? [])];
+  if (nextStatus !== existing.status) {
+    nextEvents.push({
+      id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      type: 'status_changed',
+      fromStatus: existing.status,
+      toStatus: nextStatus,
+      actor: 'builder',
+      detail: null,
+      createdAt: now,
+    });
+    if (nextStatus === 'building' && !startedAt) {
+      startedAt = now;
+    }
+  }
+
   const updated: QueueItem = {
     ...existing,
     ...patch,
     status: nextStatus,
+    startedAt,
     completedAt,
+    events: nextEvents,
     updatedAt: now,
   };
 

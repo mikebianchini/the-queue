@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
-import type { NoteAuthor, QueueItem, UpdateItemPatch } from '../src/types/queue';
+import type { NoteAuthor, QueueItem, UpdateEmailConfigInput, UpdateItemPatch } from '../src/types/queue';
+import { parseEmailList } from '../src/lib/emailDraft';
 import { analyzeClientIntake } from './intake';
 import {
   addItems,
@@ -10,9 +11,11 @@ import {
   deleteNoteFromItem,
   deleteWorkspace,
   ensureWorkspace,
+  getLocalEmailSettings,
   getQueue,
   reorderItems,
   resetStore,
+  saveLocalEmailConfig,
   toggleNoteReactionInItem,
   toggleScreenshotReactionInItem,
   updateItem,
@@ -56,6 +59,8 @@ export function queueApiPlugin(): Plugin {
               titleFont?: string | null;
               repoPath?: string | null;
               githubRepo?: string | null;
+              contactEmails?: string[] | string;
+              emailAutoNotify?: boolean;
             }>(req);
             const name = (body.name || '').trim();
             const rawSlug = (body.slug || name)
@@ -66,6 +71,16 @@ export function queueApiPlugin(): Plugin {
             if (!name || !rawSlug) {
               return sendJson(res, 400, { error: 'Workspace name and slug are required' });
             }
+            let contactEmails: string[] | undefined;
+            if (body.contactEmails !== undefined) {
+              const parsed = parseEmailList(body.contactEmails);
+              if (parsed.invalid.length > 0) {
+                return sendJson(res, 400, {
+                  error: `Invalid email address: ${parsed.invalid.join(', ')}`,
+                });
+              }
+              contactEmails = parsed.valid;
+            }
             const workspace = createWorkspace({
               slug: rawSlug,
               name,
@@ -74,6 +89,8 @@ export function queueApiPlugin(): Plugin {
               titleFont: body.titleFont,
               repoPath: body.repoPath,
               githubRepo: body.githubRepo,
+              contactEmails,
+              emailAutoNotify: body.emailAutoNotify,
             });
             return sendJson(res, 201, { workspace });
           }
@@ -87,8 +104,23 @@ export function queueApiPlugin(): Plugin {
               subtitle?: string;
               logoUrl?: string | null;
               titleFont?: string | null;
+              contactEmails?: string[] | string;
+              emailAutoNotify?: boolean;
             }>(req);
-            const workspace = updateWorkspace(slug, patch);
+            let contactEmails: string[] | undefined;
+            if (patch.contactEmails !== undefined) {
+              const parsed = parseEmailList(patch.contactEmails);
+              if (parsed.invalid.length > 0) {
+                return sendJson(res, 400, {
+                  error: `Invalid email address: ${parsed.invalid.join(', ')}`,
+                });
+              }
+              contactEmails = parsed.valid;
+            }
+            const workspace = updateWorkspace(slug, {
+              ...patch,
+              contactEmails,
+            });
             if (!workspace) {
               return sendJson(res, 404, { error: 'Workspace not found' });
             }
@@ -181,7 +213,19 @@ export function queueApiPlugin(): Plugin {
                 notes: [],
                 createdAt: now,
                 updatedAt: now,
+                startedAt: status === 'building' ? now : null,
                 completedAt: status === 'done' ? now : null,
+                events: [
+                  {
+                    id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                    type: 'created',
+                    fromStatus: null,
+                    toStatus: status,
+                    actor: 'builder',
+                    detail: null,
+                    createdAt: now,
+                  },
+                ],
               };
               addItems([item]);
               return sendJson(res, 201, { created: [item], skippedDuplicates: 0, mode: 'direct' });
@@ -221,7 +265,19 @@ export function queueApiPlugin(): Plugin {
               notes: [],
               createdAt: now,
               updatedAt: now,
+              startedAt: null,
               completedAt: null,
+              events: [
+                {
+                  id: `evt-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 7)}`,
+                  type: 'created',
+                  fromStatus: null,
+                  toStatus: 'later',
+                  actor: 'client',
+                  detail: null,
+                  createdAt: now,
+                },
+              ],
             }));
 
             if (created.length > 0) {
@@ -397,6 +453,56 @@ export function queueApiPlugin(): Plugin {
               failed: 0,
               pruned: 0,
               errors: ['Web Push sends from the deployed HTTPS app (not local Vite dev).'],
+              localDev: true,
+            });
+          }
+
+          // /api/email/* local dev routes (saves settings locally; live sending runs on the deployed Worker)
+          if (req.method === 'GET' && url.pathname === '/api/email/config') {
+            return sendJson(res, 200, getLocalEmailSettings());
+          }
+
+          if (req.method === 'POST' && url.pathname === '/api/email/config') {
+            const body = await readJsonBody<UpdateEmailConfigInput>(req);
+            try {
+              return sendJson(res, 200, saveLocalEmailConfig(body));
+            } catch (err) {
+              return sendJson(res, 400, {
+                error: err instanceof Error ? err.message : 'Invalid email configuration',
+              });
+            }
+          }
+
+          if (req.method === 'POST' && url.pathname === '/api/email/test') {
+            const body = await readJsonBody<{ to?: string | string[] }>(req);
+            const parsed = parseEmailList(body.to);
+            if (parsed.invalid.length > 0 || parsed.valid.length === 0) {
+              return sendJson(res, 400, {
+                ok: false,
+                error: 'Enter a valid email address to send a test.',
+              });
+            }
+            return sendJson(res, 200, {
+              ok: false,
+              error: 'Live Resend email delivery runs from the deployed Worker. Use "Open in Mail App" while on local dev.',
+              localDev: true,
+            });
+          }
+
+          if (req.method === 'POST' && url.pathname === '/api/email/send') {
+            const body = await readJsonBody<{ to?: string | string[] }>(req);
+            if (body.to !== undefined) {
+              const parsed = parseEmailList(body.to);
+              if (parsed.invalid.length > 0 || parsed.valid.length === 0) {
+                return sendJson(res, 400, {
+                  ok: false,
+                  error: 'Enter at least one valid email address.',
+                });
+              }
+            }
+            return sendJson(res, 200, {
+              ok: false,
+              error: 'Live Resend email delivery runs from the deployed Worker. Use "Open in Mail App" while on local dev.',
               localDev: true,
             });
           }

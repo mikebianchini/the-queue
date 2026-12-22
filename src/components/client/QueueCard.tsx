@@ -7,6 +7,7 @@ import {
   MessageCircle,
   Trash2,
 } from 'lucide-react';
+import { formatCompactDateTime } from '../../lib/dateTime';
 import { ItemIconBadge } from '../../lib/itemIcon';
 import type { QueueItem } from '../../types/queue';
 
@@ -18,19 +19,6 @@ interface QueueCardProps {
   onDelete?: (item: QueueItem) => void;
   isDragging?: boolean;
   onDragHandlePointerDown?: (e: React.PointerEvent<HTMLButtonElement>) => void;
-}
-
-function formatShortAge(iso: string): string {
-  const diffMs = Date.now() - new Date(iso).getTime();
-  const mins = Math.floor(diffMs / 60000);
-  if (mins < 2) return 'Just now';
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days === 1) return 'Yesterday';
-  if (days < 7) return `${days}d ago`;
-  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
 const SWIPE_ACTION_WIDTH = 132;
@@ -154,7 +142,7 @@ export const QueueCard: React.FC<QueueCardProps> = ({
               className="text-[11px] font-medium tabular-nums"
               style={{ color: 'var(--text-tertiary)' }}
             >
-              {formatShortAge(item.updatedAt)}
+              Started {formatCompactDateTime(item.startedAt ?? item.updatedAt)}
             </span>
             <ChevronRight
               size={15}
@@ -343,7 +331,7 @@ export const QueueCard: React.FC<QueueCardProps> = ({
                 style={{ color: 'var(--text-tertiary)' }}
               >
                 <Clock size={11} strokeWidth={2} />
-                {formatShortAge(item.updatedAt)}
+                {formatCompactDateTime(item.createdAt)}
               </span>
 
               {noteCount > 0 && (

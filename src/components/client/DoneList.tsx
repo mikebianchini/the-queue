@@ -1,5 +1,6 @@
 import React from 'react';
 import { CalendarCheck2, Check } from 'lucide-react';
+import { formatCompactDateTime } from '../../lib/dateTime';
 import type { QueueItem } from '../../types/queue';
 
 interface DoneListProps {
@@ -33,13 +34,6 @@ function formatWeekLabel(weekStart: Date): string {
     month: 'short',
     day: 'numeric',
   })}`;
-}
-
-function formatShortDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-  });
 }
 
 export const DoneList: React.FC<DoneListProps> = ({ items, onOpen }) => {
@@ -135,7 +129,7 @@ export const DoneList: React.FC<DoneListProps> = ({ items, onOpen }) => {
                     className="shrink-0 text-[12px] font-medium tabular-nums"
                     style={{ color: 'var(--text-tertiary)' }}
                   >
-                    {formatShortDate(item.completedAt ?? item.updatedAt)}
+                    {formatCompactDateTime(item.completedAt ?? item.updatedAt)}
                   </span>
                 </button>
               </div>

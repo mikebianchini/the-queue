@@ -8,6 +8,8 @@ import type {
   NoteReaction,
   QueueItem,
   ScopeStatus,
+  TaskEvent,
+  TaskEventActor,
   TaskNote,
   UpdateItemPatch,
   Workspace,
@@ -31,6 +33,30 @@ import {
   upsertPushSubscription,
   validatePushSubscriptionInput,
 } from './push';
+import {
+  deriveStartedAt,
+  ensureTimelineTables,
+  loadEarliestDispatchesByItem,
+  loadEventsByItem,
+  recordTaskEvent,
+} from './timeline';
+import {
+  deleteWorkspaceEmailSettings,
+  formatFromHeader,
+  getEmailConfigState,
+  getWorkspaceEmailSettings,
+  maybeSendAutoClientEmail,
+  recordDeliveryOutcome,
+  renderClientDigestEmail,
+  renderTaskUpdateEmail,
+  renderTestEmail,
+  saveEmailConfig,
+  saveWorkspaceEmailSettings,
+  sendViaResend,
+  toPublicEmailSettings,
+} from './email';
+import { parseEmailList } from '../../src/lib/emailDraft';
+import type { UpdateEmailConfigInput } from '../../src/types/queue';
 
 export interface Env {
   DB: D1Database;
@@ -41,6 +67,10 @@ export interface Env {
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_JWK?: string;
   VAPID_SUBJECT?: string;
+  RESEND_API_KEY?: string;
+  EMAIL_FROM?: string;
+  EMAIL_FROM_NAME?: string;
+  EMAIL_REPLY_TO?: string;
 }
 
 interface WorkspaceRow {
@@ -226,7 +256,12 @@ function parseStringArray(raw?: string | null): string[] {
   }
 }
 
-function mapItem(row: ItemRow, notes: TaskNote[]): QueueItem {
+function mapItem(
+  row: ItemRow,
+  notes: TaskNote[],
+  events: TaskEvent[] = [],
+  startedAt: string | null = null,
+): QueueItem {
   return {
     id: row.id,
     workspaceSlug: row.workspace_slug,
@@ -246,7 +281,9 @@ function mapItem(row: ItemRow, notes: TaskNote[]): QueueItem {
     notes,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    startedAt,
     completedAt: row.completed_at,
+    events,
   };
 }
 
@@ -328,6 +365,7 @@ async function listQueueFromDb(
   status?: ItemStatus,
 ): Promise<{ workspaces: Workspace[]; items: QueueItem[] }> {
   await seedIfEmpty(db);
+  await ensureTimelineTables(db);
   if (workspaceSlug) {
     await ensureWorkspace(db, workspaceSlug);
   }
@@ -350,14 +388,15 @@ async function listQueueFromDb(
   }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-  const itemsResult = await db
-    .prepare(`SELECT * FROM items ${where} ORDER BY sort_order ASC, updated_at DESC`)
-    .bind(...binds)
-    .all<ItemRow>();
-
-  const notesResult = await db
-    .prepare('SELECT * FROM task_notes ORDER BY created_at ASC')
-    .all<NoteRow>();
+  const [itemsResult, notesResult, eventsByItem, earliestDispatches] = await Promise.all([
+    db
+      .prepare(`SELECT * FROM items ${where} ORDER BY sort_order ASC, updated_at DESC`)
+      .bind(...binds)
+      .all<ItemRow>(),
+    db.prepare('SELECT * FROM task_notes ORDER BY created_at ASC').all<NoteRow>(),
+    loadEventsByItem(db),
+    loadEarliestDispatchesByItem(db),
+  ]);
 
   const notesByItem = new Map<string, TaskNote[]>();
   for (const row of notesResult.results ?? []) {
@@ -368,20 +407,29 @@ async function listQueueFromDb(
 
   return {
     workspaces: (wsResult.results ?? []).map(mapWorkspace),
-    items: (itemsResult.results ?? []).map((row) =>
-      mapItem(row, notesByItem.get(row.id) ?? []),
-    ),
+    items: (itemsResult.results ?? []).map((row) => {
+      const events = eventsByItem.get(row.id) ?? [];
+      const startedAt = deriveStartedAt(row, events, earliestDispatches.get(row.id));
+      return mapItem(row, notesByItem.get(row.id) ?? [], events, startedAt);
+    }),
   };
 }
 
 async function getItemById(db: D1Database, id: string): Promise<QueueItem | null> {
+  await ensureTimelineTables(db);
   const row = await db.prepare('SELECT * FROM items WHERE id = ?').bind(id).first<ItemRow>();
   if (!row) return null;
-  const notesRes = await db
-    .prepare('SELECT * FROM task_notes WHERE item_id = ? ORDER BY created_at ASC')
-    .bind(id)
-    .all<NoteRow>();
-  return mapItem(row, (notesRes.results ?? []).map(mapNote));
+  const [notesRes, eventsByItem, earliestDispatches] = await Promise.all([
+    db
+      .prepare('SELECT * FROM task_notes WHERE item_id = ? ORDER BY created_at ASC')
+      .bind(id)
+      .all<NoteRow>(),
+    loadEventsByItem(db, id),
+    loadEarliestDispatchesByItem(db, id),
+  ]);
+  const events = eventsByItem.get(id) ?? [];
+  const startedAt = deriveStartedAt(row, events, earliestDispatches.get(id));
+  return mapItem(row, (notesRes.results ?? []).map(mapNote), events, startedAt);
 }
 
 async function patchItemInDb(
@@ -389,6 +437,8 @@ async function patchItemInDb(
   id: string,
   patch: UpdateItemPatch,
   geminiApiKey?: string,
+  eventContext?: { actor?: TaskEventActor; detail?: string | null },
+  emailContext?: { env: Env; ctx?: ExecutionContext; baseUrl: string },
 ): Promise<QueueItem | null> {
   const existing = await getItemById(db, id);
   if (!existing) return null;
@@ -444,7 +494,43 @@ async function patchItemInDb(
     )
     .run();
 
-  return getItemById(db, id);
+  if (nextStatus !== existing.status) {
+    await recordTaskEvent(db, {
+      itemId: id,
+      type: 'status_changed',
+      fromStatus: existing.status,
+      toStatus: nextStatus,
+      actor: eventContext?.actor ?? 'builder',
+      detail: eventContext?.detail ?? null,
+      createdAt: now,
+    });
+  }
+
+  const updated = await getItemById(db, id);
+  if (updated && emailContext && nextStatus !== existing.status) {
+    if (nextStatus === 'done') {
+      scheduleBackground(
+        emailContext.ctx,
+        maybeSendAutoClientEmail(db, emailContext.env, {
+          trigger: 'shipped',
+          item: updated,
+          baseUrl: emailContext.baseUrl,
+          actor: eventContext?.actor ?? 'builder',
+        }),
+      );
+    } else if (nextStatus === 'building') {
+      scheduleBackground(
+        emailContext.ctx,
+        maybeSendAutoClientEmail(db, emailContext.env, {
+          trigger: 'started',
+          item: updated,
+          baseUrl: emailContext.baseUrl,
+          actor: eventContext?.actor ?? 'builder',
+        }),
+      );
+    }
+  }
+  return updated;
 }
 
 async function refreshItemDescriptionFromNotesAndComments(
@@ -708,6 +794,212 @@ export default {
         return jsonResponse(result, 200, origin);
       }
 
+      // GET /api/email/config (Never leaks Resend API key)
+      if (url.pathname === '/api/email/config' && request.method === 'GET') {
+        const state = await getEmailConfigState(env.DB, env);
+        return jsonResponse(toPublicEmailSettings(state), 200, origin);
+      }
+
+      // POST /api/email/config (Save sender settings & auto-email toggles from Admin UI)
+      if (url.pathname === '/api/email/config' && request.method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as UpdateEmailConfigInput;
+        try {
+          const updated = await saveEmailConfig(env.DB, env, body);
+          return jsonResponse(updated, 200, origin);
+        } catch (err) {
+          return jsonResponse(
+            { error: err instanceof Error ? err.message : 'Invalid email configuration' },
+            400,
+            origin,
+          );
+        }
+      }
+
+      // POST /api/email/test (Send a test message via Resend)
+      if (url.pathname === '/api/email/test' && request.method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as { to?: string | string[] };
+        const parsed = parseEmailList(body.to);
+        if (parsed.invalid.length > 0 || parsed.valid.length === 0) {
+          return jsonResponse(
+            { ok: false, error: 'Enter a valid email address to send a test.' },
+            400,
+            origin,
+          );
+        }
+        const state = await getEmailConfigState(env.DB, env);
+        if (!state.configured) {
+          return jsonResponse(
+            { ok: false, error: 'Add your Resend API Key and From Email first.' },
+            400,
+            origin,
+          );
+        }
+        const rendered = renderTestEmail({
+          fromName: state.fromName,
+          baseUrl: url.origin,
+          timeZone: state.timezone,
+        });
+        const sendRes = await sendViaResend({
+          apiKey: state.effectiveApiKey,
+          from: formatFromHeader(state.fromEmail, state.fromName),
+          to: parsed.valid,
+          replyTo: state.replyTo || undefined,
+          subject: rendered.subject,
+          html: rendered.html,
+          text: rendered.text,
+        });
+        await recordDeliveryOutcome(env.DB, {
+          ok: sendRes.ok,
+          error: sendRes.ok ? undefined : sendRes.error,
+        });
+        if (!sendRes.ok) {
+          return jsonResponse({ ok: false, error: sendRes.error }, 502, origin);
+        }
+        return jsonResponse({ ok: true, id: sendRes.id, sentTo: parsed.valid }, 200, origin);
+      }
+
+      // POST /api/email/send (Manual single-task update or client queue digest)
+      if (url.pathname === '/api/email/send' && request.method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as {
+          workspaceSlug?: string;
+          itemId?: string | null;
+          to?: string | string[];
+          subject?: string;
+          customMessage?: string | null;
+          saveRecipientsToWorkspace?: boolean;
+        };
+        const workspaceSlug = (body.workspaceSlug || '').trim().toLowerCase();
+        if (!workspaceSlug) {
+          return jsonResponse({ ok: false, error: 'workspaceSlug is required' }, 400, origin);
+        }
+
+        const state = await getEmailConfigState(env.DB, env);
+        if (!state.configured) {
+          return jsonResponse(
+            { ok: false, error: 'Resend is not configured yet. Set it up in Notifications → Client Emails.' },
+            400,
+            origin,
+          );
+        }
+
+        let recipients: string[] = [];
+        if (body.to !== undefined) {
+          const parsed = parseEmailList(body.to);
+          if (parsed.invalid.length > 0) {
+            return jsonResponse(
+              { ok: false, error: `Invalid email address: ${parsed.invalid.join(', ')}` },
+              400,
+              origin,
+            );
+          }
+          recipients = parsed.valid;
+        } else {
+          recipients = state.workspaces[workspaceSlug]?.emails ?? [];
+        }
+
+        if (recipients.length === 0) {
+          return jsonResponse(
+            { ok: false, error: 'Add at least one recipient email address.' },
+            400,
+            origin,
+          );
+        }
+
+        if (body.saveRecipientsToWorkspace) {
+          await saveWorkspaceEmailSettings(env.DB, workspaceSlug, recipients);
+        }
+
+        const wsRow = await env.DB
+          .prepare(
+            'SELECT slug, name, subtitle, logo_url, title_font, accent_color, website_url, repo_path, github_repo, google_font_url, claude_project_url, claude_fire_url FROM workspaces WHERE slug = ?',
+          )
+          .bind(workspaceSlug)
+          .first<WorkspaceRow>();
+        const workspace: Workspace = wsRow
+          ? mapWorkspace(wsRow)
+          : { slug: workspaceSlug, name: workspaceSlug };
+
+        const from = formatFromHeader(state.fromEmail, state.fromName);
+        if (body.itemId) {
+          const item = await getItemById(env.DB, body.itemId);
+          if (!item) {
+            return jsonResponse({ ok: false, error: 'Task not found' }, 404, origin);
+          }
+          const rendered = renderTaskUpdateEmail({
+            trigger: 'manual',
+            workspace,
+            item,
+            baseUrl: url.origin,
+            timeZone: state.timezone,
+            customSubject: body.subject,
+            customMessage: body.customMessage,
+          });
+          const sendRes = await sendViaResend({
+            apiKey: state.effectiveApiKey,
+            from,
+            to: recipients,
+            replyTo: state.replyTo || undefined,
+            subject: rendered.subject,
+            html: rendered.html,
+            text: rendered.text,
+          });
+          await recordDeliveryOutcome(env.DB, {
+            ok: sendRes.ok,
+            error: sendRes.ok ? undefined : sendRes.error,
+          });
+          if (!sendRes.ok) {
+            return jsonResponse({ ok: false, error: sendRes.error }, 502, origin);
+          }
+          await recordTaskEvent(env.DB, {
+            itemId: item.id,
+            type: 'emailed',
+            fromStatus: item.status,
+            toStatus: item.status,
+            actor: 'builder',
+            detail: `Manual update · ${recipients.length} ${recipients.length === 1 ? 'recipient' : 'recipients'}`,
+          });
+          const refreshedItem = await getItemById(env.DB, item.id);
+          return jsonResponse(
+            {
+              ok: true,
+              id: sendRes.id,
+              sentTo: recipients,
+              item: refreshedItem ?? item,
+            },
+            200,
+            origin,
+          );
+        }
+
+        // Digest email across client's queue
+        const queueData = await listQueueFromDb(env.DB, workspaceSlug);
+        const rendered = renderClientDigestEmail({
+          workspace,
+          items: queueData.items,
+          baseUrl: url.origin,
+          timeZone: state.timezone,
+          customSubject: body.subject,
+          customMessage: body.customMessage,
+        });
+        const sendRes = await sendViaResend({
+          apiKey: state.effectiveApiKey,
+          from,
+          to: recipients,
+          replyTo: state.replyTo || undefined,
+          subject: rendered.subject,
+          html: rendered.html,
+          text: rendered.text,
+        });
+        await recordDeliveryOutcome(env.DB, {
+          ok: sendRes.ok,
+          error: sendRes.ok ? undefined : sendRes.error,
+        });
+        if (!sendRes.ok) {
+          return jsonResponse({ ok: false, error: sendRes.error }, 502, origin);
+        }
+        return jsonResponse({ ok: true, id: sendRes.id, sentTo: recipients }, 200, origin);
+      }
+
       // POST /api/workspaces/import-brand (Auto-pull logo, font, accent, name & tagline from website + GitHub repo)
       if (url.pathname === '/api/workspaces/import-brand' && request.method === 'POST') {
         const body = (await request.json()) as {
@@ -744,6 +1036,8 @@ export default {
           googleFontUrl?: string | null;
           claudeProjectUrl?: string | null;
           claudeFireUrl?: string | null;
+          contactEmails?: string[] | string;
+          emailAutoNotify?: boolean;
         };
         const name = (body.name || '').trim();
         const slug = (body.slug || name)
@@ -753,6 +1047,19 @@ export default {
           .replace(/^-+|-+$/g, '');
         if (!name || !slug) {
           return jsonResponse({ error: 'Workspace name and slug are required' }, 400, origin);
+        }
+
+        let validatedEmails: string[] | undefined;
+        if (body.contactEmails !== undefined) {
+          const parsed = parseEmailList(body.contactEmails);
+          if (parsed.invalid.length > 0) {
+            return jsonResponse(
+              { error: `Invalid email address: ${parsed.invalid.join(', ')}` },
+              400,
+              origin,
+            );
+          }
+          validatedEmails = parsed.valid;
         }
 
         await env.DB
@@ -788,13 +1095,28 @@ export default {
           )
           .run();
 
+        let savedEmailSettings = await getWorkspaceEmailSettings(env.DB, slug);
+        if (validatedEmails !== undefined || body.emailAutoNotify !== undefined) {
+          savedEmailSettings = await saveWorkspaceEmailSettings(
+            env.DB,
+            slug,
+            validatedEmails ?? savedEmailSettings.emails,
+            body.emailAutoNotify,
+          );
+        }
+
         const row = await env.DB
           .prepare(
             'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo, website_url, accent_color, google_font_url, claude_project_url, claude_fire_url FROM workspaces WHERE slug = ?',
           )
           .bind(slug)
           .first<WorkspaceRow>();
-        return jsonResponse({ workspace: row ? mapWorkspace(row) : { slug, name } }, 201, origin);
+        const workspace: Workspace = {
+          ...(row ? mapWorkspace(row) : { slug, name }),
+          contactEmails: savedEmailSettings.emails,
+          emailAutoNotify: savedEmailSettings.autoNotify,
+        };
+        return jsonResponse({ workspace }, 201, origin);
       }
 
       // GET /api/workspaces/:slug/claude-status (Booleans only — never leaks secret values)
@@ -1036,7 +1358,22 @@ export default {
           googleFontUrl?: string | null;
           claudeProjectUrl?: string | null;
           claudeFireUrl?: string | null;
+          contactEmails?: string[] | string;
+          emailAutoNotify?: boolean;
         };
+
+        let validatedEmails: string[] | undefined;
+        if (patch.contactEmails !== undefined) {
+          const parsed = parseEmailList(patch.contactEmails);
+          if (parsed.invalid.length > 0) {
+            return jsonResponse(
+              { error: `Invalid email address: ${parsed.invalid.join(', ')}` },
+              400,
+              origin,
+            );
+          }
+          validatedEmails = parsed.valid;
+        }
 
         const nextName = patch.name !== undefined ? patch.name.trim() || existing.name : existing.name;
         const nextSubtitle =
@@ -1085,22 +1422,34 @@ export default {
           )
           .run();
 
+        let savedEmailSettings = await getWorkspaceEmailSettings(env.DB, slug);
+        if (validatedEmails !== undefined || patch.emailAutoNotify !== undefined) {
+          savedEmailSettings = await saveWorkspaceEmailSettings(
+            env.DB,
+            slug,
+            validatedEmails ?? savedEmailSettings.emails,
+            patch.emailAutoNotify,
+          );
+        }
+
         const updatedRow = await env.DB
           .prepare(
             'SELECT slug, name, subtitle, logo_url, title_font, repo_path, github_repo, website_url, accent_color, google_font_url, claude_project_url, claude_fire_url FROM workspaces WHERE slug = ?',
           )
           .bind(slug)
           .first<WorkspaceRow>();
-        return jsonResponse(
-          { workspace: updatedRow ? mapWorkspace(updatedRow) : { slug, name: nextName } },
-          200,
-          origin,
-        );
+        const workspace: Workspace = {
+          ...(updatedRow ? mapWorkspace(updatedRow) : { slug, name: nextName }),
+          contactEmails: savedEmailSettings.emails,
+          emailAutoNotify: savedEmailSettings.autoNotify,
+        };
+        return jsonResponse({ workspace }, 200, origin);
       }
 
       // DELETE /api/workspaces/:slug
       if (wsMatch && request.method === 'DELETE') {
         const slug = decodeURIComponent(wsMatch[1]).toLowerCase();
+        await deleteWorkspaceEmailSettings(env.DB, slug);
         await env.DB.prepare('DELETE FROM items WHERE workspace_slug = ?').bind(slug).run();
         await env.DB.prepare('DELETE FROM workspaces WHERE slug = ?').bind(slug).run();
         return jsonResponse({ deleted: true }, 200, origin);
@@ -1137,10 +1486,34 @@ export default {
           listItems: async (status) => (await listQueueFromDb(env.DB, slug, status)).items,
           getItem: ownItem,
           updateStatus: async (id, status) =>
-            (await ownItem(id)) ? patchItemInDb(env.DB, id, { status }) : null,
+            (await ownItem(id))
+              ? patchItemInDb(
+                  env.DB,
+                  id,
+                  { status },
+                  undefined,
+                  {
+                    actor: 'agent',
+                    detail: 'Updated by Claude',
+                  },
+                  { env, ctx, baseUrl: url.origin },
+                )
+              : null,
           addBuilderNote: async (id, body) => {
             if (!(await ownItem(id))) return null;
             const res = await addNoteInDb(env.DB, id, { author: 'builder', body });
+            if (res) {
+              scheduleBackground(
+                ctx,
+                maybeSendAutoClientEmail(env.DB, env, {
+                  trigger: 'builder_note',
+                  item: res.item,
+                  note: res.note,
+                  baseUrl: url.origin,
+                  actor: 'agent',
+                }),
+              );
+            }
             return res?.item ?? null;
           },
         });
@@ -1150,13 +1523,36 @@ export default {
       if (url.pathname === '/mcp' && request.method === 'POST') {
         const mcpRes = await handleMcpRequest(request, {
           listQueue: (ws, status) => listQueueFromDb(env.DB, ws, status),
-          updateItemStatus: (id, status) => patchItemInDb(env.DB, id, { status }),
+          updateItemStatus: (id, status) =>
+            patchItemInDb(
+              env.DB,
+              id,
+              { status },
+              undefined,
+              {
+                actor: 'agent',
+                detail: 'Updated via MCP',
+              },
+              { env, ctx, baseUrl: url.origin },
+            ),
           addBuilderNote: async (itemId, body, authorName) => {
             const res = await addNoteInDb(env.DB, itemId, {
               author: 'builder',
               authorName,
               body,
             });
+            if (res) {
+              scheduleBackground(
+                ctx,
+                maybeSendAutoClientEmail(env.DB, env, {
+                  trigger: 'builder_note',
+                  item: res.item,
+                  note: res.note,
+                  baseUrl: url.origin,
+                  actor: 'agent',
+                }),
+              );
+            }
             return res?.item ?? null;
           },
         });
@@ -1346,9 +1742,33 @@ export default {
           )
           .run();
 
-        // Automatically move task to Building Now when dispatched
-        if (item.status !== 'building' && status !== 'failed') {
-          await patchItemInDb(env.DB, item.id, { status: 'building' });
+        // Automatically move task to Building Now when dispatched and log timeline event
+        if (status !== 'failed') {
+          const dispatchDetail =
+            agent === 'claude_project' ? 'Sent to Claude' : 'Dispatched to agent';
+          if (item.status !== 'building') {
+            await patchItemInDb(
+              env.DB,
+              item.id,
+              { status: 'building' },
+              undefined,
+              {
+                actor: 'builder',
+                detail: dispatchDetail,
+              },
+              { env, ctx, baseUrl: url.origin },
+            );
+          } else {
+            await recordTaskEvent(env.DB, {
+              itemId: item.id,
+              type: 'dispatched',
+              fromStatus: item.status,
+              toStatus: item.status,
+              actor: 'builder',
+              detail: dispatchDetail,
+              createdAt: now,
+            });
+          }
         }
 
         const createdRow = await env.DB
@@ -1538,6 +1958,18 @@ export default {
             )
             .run();
 
+          const createdEvent = await recordTaskEvent(env.DB, {
+            itemId: item.id,
+            type: 'created',
+            fromStatus: null,
+            toStatus: item.status,
+            actor: 'builder',
+            detail: null,
+            createdAt: now,
+          });
+          item.startedAt = item.status === 'building' ? now : null;
+          item.events = [createdEvent];
+
           return jsonResponse(
             { created: [item], skippedDuplicates: 0, mode: 'direct' },
             201,
@@ -1579,7 +2011,9 @@ export default {
             notes: [],
             createdAt: now,
             updatedAt: now,
+            startedAt: null,
             completedAt: null,
+            events: [],
           };
 
           await env.DB
@@ -1606,6 +2040,17 @@ export default {
               null,
             )
             .run();
+
+          const createdEvent = await recordTaskEvent(env.DB, {
+            itemId: item.id,
+            type: 'created',
+            fromStatus: null,
+            toStatus: 'later',
+            actor: 'client',
+            detail: null,
+            createdAt: now,
+          });
+          item.events = [createdEvent];
 
           created.push(item);
         }
@@ -1875,6 +2320,18 @@ export default {
           id,
           env.GEMINI_API_KEY,
         );
+        if (author === 'builder') {
+          scheduleBackground(
+            ctx,
+            maybeSendAutoClientEmail(env.DB, env, {
+              trigger: 'builder_note',
+              item: refreshed ?? result.item,
+              note: result.note,
+              baseUrl: url.origin,
+              actor: 'builder',
+            }),
+          );
+        }
         return jsonResponse(
           { item: refreshed ?? result.item, note: result.note },
           201,
@@ -1887,7 +2344,14 @@ export default {
       if (itemMatch && request.method === 'PATCH') {
         const id = decodeURIComponent(itemMatch[1]);
         const patch = (await request.json()) as UpdateItemPatch;
-        const updated = await patchItemInDb(env.DB, id, patch, env.GEMINI_API_KEY);
+        const updated = await patchItemInDb(
+          env.DB,
+          id,
+          patch,
+          env.GEMINI_API_KEY,
+          undefined,
+          { env, ctx, baseUrl: url.origin },
+        );
         if (!updated) {
           return jsonResponse({ error: 'Item not found' }, 404, origin);
         }

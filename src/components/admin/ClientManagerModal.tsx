@@ -2,9 +2,11 @@ import React, { useRef, useState } from 'react';
 import {
   Camera,
   Check,
+  ChevronRight,
   Globe,
   Link2,
   Loader2,
+  Mail,
   Pencil,
   Plus,
   Sparkles,
@@ -12,12 +14,16 @@ import {
   X,
 } from 'lucide-react';
 import { importWorkspaceBrandApi } from '../../lib/api';
-import type { UpsertWorkspaceInput, Workspace } from '../../types/queue';
+import { parseEmailList } from '../../lib/emailDraft';
+import type { EmailSettingsResponse, UpsertWorkspaceInput, Workspace } from '../../types/queue';
 import { ClaudeSetupWizard } from './ClaudeSetupWizard';
 
 interface ClientManagerModalProps {
   open: boolean;
   workspaces: Workspace[];
+  emailSettings?: EmailSettingsResponse | null;
+  onOpenEmailSettings?: () => void;
+  onEmailClientDigest?: (workspace: Workspace) => void;
   onClose: () => void;
   onCreate: (input: UpsertWorkspaceInput) => Promise<void>;
   onUpdate: (slug: string, patch: UpsertWorkspaceInput) => Promise<void>;
@@ -41,6 +47,9 @@ function slugify(value: string): string {
 export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
   open,
   workspaces,
+  emailSettings = null,
+  onOpenEmailSettings,
+  onEmailClientDigest,
   onClose,
   onCreate,
   onUpdate,
@@ -52,6 +61,8 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [slugTouched, setSlugTouched] = useState(false);
+  const [contactEmailsInput, setContactEmailsInput] = useState('');
+  const [emailAutoNotify, setEmailAutoNotify] = useState(true);
   const [subtitle, setSubtitle] = useState('');
   const [titleFont, setTitleFont] = useState('');
   const [googleFontUrl, setGoogleFontUrl] = useState('');
@@ -75,12 +86,16 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
 
   if (!open) return null;
 
+  const parsedContactEmails = parseEmailList(contactEmailsInput);
+
   const resetForm = () => {
     setEditingSlug(null);
     setIsAdding(false);
     setName('');
     setSlug('');
     setSlugTouched(false);
+    setContactEmailsInput('');
+    setEmailAutoNotify(true);
     setSubtitle('');
     setTitleFont('');
     setGoogleFontUrl('');
@@ -106,6 +121,8 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
     setName(ws.name);
     setSlug(ws.slug);
     setSlugTouched(true);
+    setContactEmailsInput((ws.contactEmails ?? []).join(', '));
+    setEmailAutoNotify(ws.emailAutoNotify ?? true);
     setSubtitle(ws.subtitle ?? '');
     setTitleFont(ws.titleFont ?? '');
     setGoogleFontUrl(ws.googleFontUrl ?? '');
@@ -181,7 +198,7 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || saving) return;
+    if (!name.trim() || saving || parsedContactEmails.invalid.length > 0) return;
     setSaving(true);
     try {
       const payload: UpsertWorkspaceInput = {
@@ -197,6 +214,8 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
         claudeProjectUrl: claudeProjectUrl.trim() || null,
         claudeFireUrl: claudeFireUrl.trim() || null,
         logoUrl,
+        contactEmails: parsedContactEmails.valid,
+        emailAutoNotify,
       };
       if (editingSlug) {
         await onUpdate(editingSlug, payload);
@@ -503,6 +522,77 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
                 />
               </div>
 
+              {/* Client Contact Email(s) */}
+              <div className="space-y-2">
+                <div className="space-y-1">
+                  <label
+                    className="text-[12px] font-semibold"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    Client Contact Email(s)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="email"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    value={contactEmailsInput}
+                    onChange={(e) => setContactEmailsInput(e.target.value)}
+                    placeholder="owner@client.com, manager@client.com"
+                    className="w-full rounded-[14px] px-3.5 py-2.5 text-[13.5px] outline-none"
+                    style={{
+                      backgroundColor: 'var(--glass-subtle)',
+                      color: 'var(--text-primary)',
+                      border: '1px solid var(--border-hairline)',
+                    }}
+                  />
+                  {parsedContactEmails.invalid.length > 0 ? (
+                    <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                      Invalid email{parsedContactEmails.invalid.length > 1 ? 's' : ''}:{' '}
+                      {parsedContactEmails.invalid.join(', ')}
+                    </p>
+                  ) : (
+                    <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
+                      Separate multiple contacts with commas. Used for automatic and manual updates.
+                    </p>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={emailAutoNotify}
+                  onClick={() => setEmailAutoNotify((v) => !v)}
+                  className="liquid-glass-row flex w-full cursor-pointer items-center justify-between gap-3 rounded-[14px] px-3.5 py-2.5 text-left"
+                  style={{
+                    backgroundColor: 'var(--glass-subtle)',
+                    border: '1px solid var(--border-hairline)',
+                  }}
+                >
+                  <div className="min-w-0">
+                    <p className="text-[12.5px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+                      Automatic update emails
+                    </p>
+                    <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                      Send updates when tasks start, ship, or get replies
+                    </p>
+                  </div>
+                  <span
+                    aria-hidden="true"
+                    className={`relative inline-flex h-[22px] w-10 shrink-0 items-center rounded-full transition-colors ${
+                      emailAutoNotify ? 'bg-emerald-500' : 'bg-slate-400/40 dark:bg-white/15'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-[18px] w-[18px] transform rounded-full bg-white shadow transition-transform ${
+                        emailAutoNotify ? 'translate-x-[20px]' : 'translate-x-[2px]'
+                      }`}
+                    />
+                  </span>
+                </button>
+              </div>
+
               {/* Subtitle */}
               <div className="space-y-1">
                 <label
@@ -711,7 +801,7 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={!name.trim() || saving}
+                  disabled={!name.trim() || saving || parsedContactEmails.invalid.length > 0}
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-5 py-2 text-[13px] font-semibold disabled:opacity-40"
                   style={{
                     backgroundColor: 'var(--accent-ink)',
@@ -725,13 +815,53 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
             </form>
           ) : (
             <>
+              {onOpenEmailSettings && (
+                <button
+                  type="button"
+                  onClick={onOpenEmailSettings}
+                  className="liquid-glass-row flex w-full cursor-pointer items-center justify-between gap-2 rounded-[16px] px-3.5 py-2.5 text-left transition-opacity hover:opacity-95"
+                  style={{
+                    backgroundColor: 'var(--glass-subtle)',
+                    border: '1px solid var(--border-hairline)',
+                  }}
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
+                        emailSettings?.configured && emailSettings?.autoEnabled
+                          ? 'bg-emerald-500/14 text-emerald-600 dark:text-emerald-400'
+                          : ''
+                      }`}
+                      style={
+                        emailSettings?.configured && emailSettings?.autoEnabled
+                          ? undefined
+                          : {
+                              backgroundColor: 'var(--glass-surface-strong)',
+                              color: 'var(--text-secondary)',
+                            }
+                      }
+                    >
+                      <Mail size={12} strokeWidth={2.2} />
+                    </span>
+                    <span className="truncate text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+                      {emailSettings?.configured
+                        ? emailSettings.autoEnabled
+                          ? 'Client Emails · Resend Auto-On'
+                          : 'Client Emails · Resend Manual'
+                        : 'Client Emails · Setup Resend'}
+                    </span>
+                  </div>
+                  <ChevronRight size={14} className="shrink-0 opacity-55" style={{ color: 'var(--text-secondary)' }} />
+                </button>
+              )}
+
               <div className="space-y-2.5">
                 {workspaces.map((ws) => (
                   <div
                     key={ws.slug}
-                    className="liquid-glass-card flex items-center justify-between gap-3 rounded-[18px] px-4 py-3"
+                    className="liquid-glass-card flex flex-wrap items-center justify-between gap-3 rounded-[18px] px-4 py-3"
                   >
-                    <div className="flex min-w-0 items-center gap-3">
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
                       {ws.logoUrl ? (
                         <img
                           src={ws.logoUrl}
@@ -764,10 +894,35 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
                           {ws.githubRepo ? ` · ${ws.githubRepo}` : ''}
                           {ws.repoPath ? ` · ${ws.repoPath}` : ''}
                         </div>
+                        {ws.contactEmails && ws.contactEmails.length > 0 && (
+                          <div
+                            className="mt-0.5 flex items-center gap-1.5 truncate text-[11px]"
+                            style={{ color: 'var(--text-secondary)' }}
+                          >
+                            <Mail size={10} className="shrink-0 opacity-70" />
+                            <span className="truncate">
+                              {ws.contactEmails[0]}
+                              {ws.contactEmails.length > 1
+                                ? ` +${ws.contactEmails.length - 1}`
+                                : ''}
+                            </span>
+                            {ws.emailAutoNotify === false && (
+                              <span
+                                className="shrink-0 rounded-full px-1.5 py-[1px] text-[9.5px] font-semibold"
+                                style={{
+                                  backgroundColor: 'var(--glass-subtle)',
+                                  color: 'var(--text-tertiary)',
+                                }}
+                              >
+                                Auto off
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-1">
+                    <div className="flex shrink-0 flex-wrap items-center gap-1">
                       <button
                         type="button"
                         onClick={() => setSetupClaudeSlug(ws.slug)}
@@ -789,6 +944,25 @@ export const ClientManagerModal: React.FC<ClientManagerModalProps> = ({
                         <Sparkles size={11} />
                         <span>{ws.claudeFireUrl ? 'Claude ✓' : 'Claude'}</span>
                       </button>
+
+                      {onEmailClientDigest && (
+                        <button
+                          type="button"
+                          onClick={() => onEmailClientDigest(ws)}
+                          title={
+                            ws.contactEmails?.length
+                              ? `Email queue update to ${ws.contactEmails.join(', ')}`
+                              : 'Email queue update'
+                          }
+                          className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors hover:opacity-80"
+                          style={{
+                            backgroundColor: 'var(--glass-subtle)',
+                            color: ws.contactEmails?.length ? '#0284c7' : 'var(--text-secondary)',
+                          }}
+                        >
+                          <Mail size={13.5} />
+                        </button>
+                      )}
 
                       <button
                         type="button"

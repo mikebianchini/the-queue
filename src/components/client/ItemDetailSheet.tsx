@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUp, Camera, Download, FileText, Loader2, MessageSquare, Trash2, X } from 'lucide-react';
+import { formatDateTime } from '../../lib/dateTime';
 import { downloadImage } from '../../lib/downloadImage';
 import { ItemIconBadge } from '../../lib/itemIcon';
 import { STATUS_META } from '../../lib/taskMeta';
@@ -9,6 +10,7 @@ import {
   QuickReactionBar,
 } from '../NoteReactions';
 import { StatusIcon } from '../TaskMetaIcons';
+import { TaskTimeline } from '../TaskTimeline';
 import type { QueueItem } from '../../types/queue';
 
 interface ItemDetailSheetProps {
@@ -201,14 +203,26 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
         )}
 
           <div className="mb-2.5 flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <span className={statusMeta.textClass}>
-                <StatusIcon status={item.status} size={12} />
-              </span>
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="flex shrink-0 items-center gap-1.5">
+                <span className={statusMeta.textClass}>
+                  <StatusIcon status={item.status} size={12} />
+                </span>
+                <span
+                  className={`text-[11px] font-semibold uppercase tracking-[0.07em] ${statusMeta.textClass}`}
+                >
+                  {statusLabel}
+                </span>
+              </div>
               <span
-                className={`text-[11px] font-semibold uppercase tracking-[0.07em] ${statusMeta.textClass}`}
+                className="truncate text-[11px] font-medium tabular-nums"
+                style={{ color: 'var(--text-tertiary)' }}
               >
-                {statusLabel}
+                {item.status === 'done' && item.completedAt
+                  ? `· ${formatDateTime(item.completedAt)}`
+                  : item.status === 'building' && (item.startedAt ?? item.updatedAt)
+                    ? `· Started ${formatDateTime(item.startedAt ?? item.updatedAt)}`
+                    : `· Added ${formatDateTime(item.createdAt)}`}
               </span>
             </div>
 
@@ -419,6 +433,17 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
               )}
             </div>
           )}
+
+          {/* Task Timeline (customer-facing milestones) */}
+          <div
+            className="rounded-[20px] p-4"
+            style={{
+              backgroundColor: 'var(--glass-subtle)',
+              border: '1px solid var(--border-hairline)',
+            }}
+          >
+            <TaskTimeline item={item} audience="client" />
+          </div>
 
           {/* Comments Thread */}
           <div className="space-y-3 pt-1">

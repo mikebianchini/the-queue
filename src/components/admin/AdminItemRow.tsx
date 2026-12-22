@@ -4,12 +4,14 @@ import {
   Camera,
   Check,
   ChevronDown,
+  Clock,
   Copy,
   Download,
   ExternalLink,
   FileText,
   Image as ImageIcon,
   Loader2,
+  Mail,
   MessageCircle,
   Pencil,
   Send,
@@ -18,11 +20,13 @@ import {
   X,
 } from 'lucide-react';
 import { dispatchToAgentApi, suggestTaskTitle } from '../../lib/api';
+import { formatCompactDateTime } from '../../lib/dateTime';
 import { downloadImage } from '../../lib/downloadImage';
 import { buildClaudeCodePrompt } from '../../lib/promptBuilder';
 import { ItemIconBadge } from '../../lib/itemIcon';
 import { ALL_STATUS_ORDER, detectTaskCategory, STATUS_META } from '../../lib/taskMeta';
 import { CATEGORY_META, CategoryIcon, StatusIcon } from '../TaskMetaIcons';
+import { TaskTimeline } from '../TaskTimeline';
 import {
   NoteReactionBadges,
   NoteReactionPicker,
@@ -49,6 +53,7 @@ interface AdminItemRowProps {
   onRemoveNoteImage: (itemId: string, noteId: string) => Promise<void>;
   onToggleNoteReaction: (itemId: string, noteId: string, emoji: string) => Promise<void>;
   onToggleScreenshotReaction: (itemId: string, emoji: string) => Promise<void>;
+  onEmailUpdate?: (item: QueueItem) => void;
   autoExpand?: boolean;
 }
 
@@ -63,6 +68,7 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
   onRemoveNoteImage,
   onToggleNoteReaction,
   onToggleScreenshotReaction,
+  onEmailUpdate,
   autoExpand = false,
 }) => {
   const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
@@ -588,10 +594,60 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
                 : 'Comments'}
             </span>
           </button>
+
+          <span aria-hidden="true">·</span>
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className={`inline-flex cursor-pointer items-center gap-1 font-medium tabular-nums transition-opacity hover:opacity-100 ${
+              (item.status === 'done' && item.completedAt) ||
+              (item.status === 'building' && item.startedAt)
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : ''
+            }`}
+            style={
+              (item.status === 'done' && item.completedAt) ||
+              (item.status === 'building' && item.startedAt)
+                ? undefined
+                : { color: 'var(--text-tertiary)' }
+            }
+            title="View full task timeline"
+          >
+            <Clock size={11.5} strokeWidth={2} />
+            <span>
+              {item.status === 'done' && item.completedAt
+                ? `Shipped ${formatCompactDateTime(item.completedAt)}`
+                : item.status === 'building' && item.startedAt
+                  ? `Started ${formatCompactDateTime(item.startedAt)}`
+                  : item.status === 'on_hold' && item.startedAt
+                    ? `Started ${formatCompactDateTime(item.startedAt)}`
+                    : `Added ${formatCompactDateTime(item.createdAt)}`}
+            </span>
+          </button>
         </div>
 
-        {/* Right: Clean hierarchy — subtle Copy, primary Send to Claude, quiet Delete */}
+        {/* Right: Clean hierarchy — subtle Email & Copy, primary Send to Claude, quiet Delete */}
         <div className="flex items-center gap-1.5">
+          {onEmailUpdate && (
+            <button
+              type="button"
+              onClick={() => onEmailUpdate(item)}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-medium transition-opacity hover:opacity-100 active:scale-95"
+              style={{
+                backgroundColor: 'var(--glass-subtle)',
+                color: 'var(--text-secondary)',
+              }}
+              title={
+                workspace?.contactEmails?.length
+                  ? `Email update to ${workspace.contactEmails.join(', ')}`
+                  : 'Email update (add client email)'
+              }
+            >
+              <Mail size={12} strokeWidth={2} />
+              <span className="hidden sm:inline">Email</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => void handleCopyPrompt()}
@@ -704,7 +760,7 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
         </div>
       )}
 
-      {/* Full-width Notes & Comments Drawer */}
+      {/* Full-width Timeline, Notes & Comments Drawer */}
       {expanded && (
         <div
           className="mt-4 space-y-5 rounded-[18px] p-4"
@@ -713,6 +769,14 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
             border: '1px solid var(--border-hairline)',
           }}
         >
+          {/* Per-Task Activity Timeline */}
+          <div
+            className="pb-4"
+            style={{ borderBottom: '1px solid var(--glass-divider)' }}
+          >
+            <TaskTimeline item={item} audience="admin" />
+          </div>
+
           {/* Admin-Editable Task Notes (Visible to Client, Admin-only Edit) */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
