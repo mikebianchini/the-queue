@@ -10,13 +10,17 @@ export function isBuilderUnlocked(): boolean {
   }
 }
 
+export function markBuilderUnlocked(): void {
+  try {
+    window.localStorage.setItem(UNLOCK_KEY, '1');
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function verifyBuilderPin(pin: string): boolean {
   if (pin.trim() === EXPECTED_PIN) {
-    try {
-      window.localStorage.setItem(UNLOCK_KEY, '1');
-    } catch {
-      // Ignore storage errors
-    }
+    markBuilderUnlocked();
     return true;
   }
   return false;

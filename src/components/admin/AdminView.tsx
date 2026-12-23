@@ -15,7 +15,7 @@ import {
   Sun,
   X,
 } from 'lucide-react';
-import { navigateSpa } from '../../lib/adminAuth';
+import { markBuilderUnlocked, navigateSpa } from '../../lib/adminAuth';
 import {
   addTaskNote,
   createTaskApi,
@@ -55,7 +55,6 @@ import type {
   Workspace,
 } from '../../types/queue';
 import { BrandLockup } from '../BrandLockup';
-import { AdminAuthGate } from './AdminAuthGate';
 import { AdminItemRow } from './AdminItemRow';
 import { ClientManagerModal } from './ClientManagerModal';
 import { EmailUpdateModal } from './EmailUpdateModal';
@@ -69,6 +68,10 @@ interface AdminViewProps {
 }
 
 export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) => {
+  useEffect(() => {
+    markBuilderUnlocked();
+  }, []);
+
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [items, setItems] = useState<QueueItem[]>([]);
   const [selectedWorkspace, setSelectedWorkspace] = useState<string>('all');
@@ -540,8 +543,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
     selectedWorkspace === 'all' ? null : (workspaceMap.get(selectedWorkspace) ?? null);
 
   return (
-    <AdminAuthGate>
-      <div className="liquid-canvas w-full">
+    <div className="liquid-canvas w-full">
         {/* Whisper-Quiet Minimal Header */}
         <header
           className="liquid-glass-header sticky top-0 z-20 border-b"
@@ -1149,6 +1151,5 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
           }}
         />
       </div>
-    </AdminAuthGate>
   );
 };
