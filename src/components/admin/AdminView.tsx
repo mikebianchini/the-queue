@@ -599,12 +599,6 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
                 }}
               >
                 {pushEnabled ? <BellRing size={13} /> : <Bell size={13} />}
-                {(pushEnabled || (emailSettings?.configured && emailSettings?.autoEnabled)) && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-emerald-500 ring-1 ring-white/80 dark:ring-black/80"
-                  />
-                )}
               </button>
 
               <button

@@ -374,12 +374,6 @@ export const PushNotificationModal: React.FC<PushNotificationModalProps> = ({
             >
               <Mail size={12.5} strokeWidth={2.2} />
               <span>Client Emails</span>
-              {emailSettings?.configured && emailSettings?.autoEnabled && (
-                <span
-                  aria-hidden="true"
-                  className="h-1.5 w-1.5 rounded-full bg-emerald-500"
-                />
-              )}
             </button>
           </div>
         </div>
