@@ -402,7 +402,7 @@ export async function extractClientBrand(params: {
       const res = await fetch(websiteUrl, {
         headers: {
           'User-Agent':
-            'Mozilla/5.0 (compatible; TheQueueBrandBot/1.0; +https://the-queue.mikebianchini.workers.dev)',
+            'Mozilla/5.0 (compatible; TheQueueBrandBot/1.0; +https://thequeue.mikebianchini.com)',
           Accept: 'text/html,application/xhtml+xml',
         },
         redirect: 'follow',

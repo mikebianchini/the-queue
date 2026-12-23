@@ -56,7 +56,7 @@ export const EmailUpdateModal: React.FC<EmailUpdateModalProps> = ({
   const origin =
     typeof window !== 'undefined'
       ? window.location.origin
-      : 'https://the-queue.mikebianchini.workers.dev';
+      : 'https://thequeue.mikebianchini.com';
 
   const savedEmails = useMemo(() => {
     if (!workspace) return [];

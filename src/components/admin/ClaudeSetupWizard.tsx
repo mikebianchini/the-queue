@@ -148,7 +148,7 @@ export const ClaudeSetupWizard: React.FC<ClaudeSetupWizardProps> = ({
   const origin =
     typeof window !== 'undefined' && window.location.origin.startsWith('http')
       ? window.location.origin
-      : 'https://the-queue.mikebianchini.workers.dev';
+      : 'https://thequeue.mikebianchini.com';
 
   const connectorUrl = generatedMcpKey
     ? `${origin}/mcp/c/${encodeURIComponent(workspace.slug)}/${generatedMcpKey}`

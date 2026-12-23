@@ -1637,7 +1637,7 @@ export default {
             errorMsg =
               'Saved to queue. Run `npx wrangler secret put GITHUB_TOKEN` to auto-create GitHub @claude Issues 24/7.';
           } else {
-            const issueBody = `@claude\n\n${promptText}\n\n---\n*Dispatched from [The Queue](https://the-queue.mikebianchini.workers.dev/admin)*`;
+            const issueBody = `@claude\n\n${promptText}\n\n---\n*Dispatched from [The Queue](https://thequeue.mikebianchini.com/admin)*`;
             const ghRes = await fetch(`https://api.github.com/repos/${repo}/issues`, {
               method: 'POST',
               headers: {
