@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { markBuilderUnlocked, navigateSpa } from '../../lib/adminAuth';
+import { IMAGE_ERROR_MESSAGE, prepareImage } from '../../lib/prepareImage';
 import {
   addTaskNote,
   createTaskApi,
@@ -493,17 +494,16 @@ export const AdminView: React.FC<AdminViewProps> = ({ theme, onToggleTheme }) =>
     [newTaskTitle, newTaskNotes],
   );
 
-  const handleNewTaskImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleNewTaskImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setNewTaskImages((prev) => [...prev, reader.result as string]);
-      }
-    };
-    reader.readAsDataURL(file);
     e.target.value = '';
+    try {
+      const dataUrl = await prepareImage(file);
+      setNewTaskImages((prev) => [...prev, dataUrl]);
+    } catch {
+      window.alert(IMAGE_ERROR_MESSAGE);
+    }
   };
 
   const handleQuickAddSubmit = async (e: React.FormEvent) => {

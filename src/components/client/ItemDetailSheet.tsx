@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUp, Camera, Download, FileText, Loader2, MessageSquare, Trash2, X } from 'lucide-react';
 import { formatDateTime } from '../../lib/dateTime';
 import { downloadImage } from '../../lib/downloadImage';
+import { IMAGE_ERROR_MESSAGE, prepareImage } from '../../lib/prepareImage';
 import { ItemIconBadge } from '../../lib/itemIcon';
 import { STATUS_META } from '../../lib/taskMeta';
 import {
@@ -19,7 +20,8 @@ interface ItemDetailSheetProps {
   variant?: 'sheet' | 'pane';
   autoFocusReply?: boolean;
   onClose: () => void;
-  onAddNote: (itemId: string, body: string, imageUrl: string | null) => Promise<void>;
+  onAddNote: (itemId: string, body: string, imageUrl: string | null) => Promise<boolean>;
+  onImageError: (message: string) => void;
   onDeleteNote: (itemId: string, noteId: string) => Promise<void>;
   onRemoveNoteImage: (itemId: string, noteId: string) => Promise<void>;
   onRemoveScreenshot: (itemId: string) => Promise<void>;
@@ -49,6 +51,7 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
   onAddNote,
   onDeleteNote,
   onRemoveNoteImage,
+  onImageError,
   onRemoveScreenshot,
   onToggleNoteReaction,
   onToggleScreenshotReaction,
@@ -56,6 +59,7 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
 }) => {
   const [replyText, setReplyText] = useState('');
   const [replyImage, setReplyImage] = useState<string | null>(null);
+  const [isPreparingImage, setIsPreparingImage] = useState(false);
   const [lightbox, setLightbox] = useState<{
     url: string;
     filename: string;
@@ -137,19 +141,20 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
   const statusLabel = statusMeta.sectionLabel;
 
   const notes = item.notes ?? [];
-  const canSend = (replyText.trim().length > 0 || replyImage !== null) && !isSending;
+  const canSend = (replyText.trim().length > 0 || replyImage !== null) && !isSending && !isPreparingImage;
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setReplyImage(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
     e.target.value = '';
+    setIsPreparingImage(true);
+    try {
+      setReplyImage(await prepareImage(file));
+    } catch {
+      onImageError(IMAGE_ERROR_MESSAGE);
+    } finally {
+      setIsPreparingImage(false);
+    }
   };
 
   const handleSubmit = async (e?: React.FormEvent) => {
@@ -161,7 +166,11 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
     setReplyImage(null);
     setIsSending(true);
     try {
-      await onAddNote(item.id, body, image);
+      const sent = await onAddNote(item.id, body, image);
+      if (!sent) {
+        setReplyText(body);
+        setReplyImage(image);
+      }
     } finally {
       setIsSending(false);
     }
@@ -709,7 +718,7 @@ export const ItemDetailSheet: React.FC<ItemDetailSheetProps> = ({
                 color: 'var(--accent-ink-fg)',
               }}
             >
-              {isSending ? (
+              {isSending || isPreparingImage ? (
                 <Loader2 size={15} className="animate-spin" />
               ) : (
                 <ArrowUp size={16} strokeWidth={2.4} />

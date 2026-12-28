@@ -264,7 +264,7 @@ export const ClientView: React.FC<ClientViewProps> = ({
     itemId: string,
     body: string,
     imageUrl: string | null,
-  ) => {
+  ): Promise<boolean> => {
     try {
       const updated = await addTaskNote(itemId, {
         author: 'client',
@@ -273,15 +273,17 @@ export const ClientView: React.FC<ClientViewProps> = ({
         imageUrl,
       });
       setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+      return true;
     } catch {
       showToast('Could not send note — try again');
+      return false;
     }
   };
 
   const handleIntakeSubmit = async (
     rawInput: string,
     screenshotUrl: string | null,
-  ) => {
+  ): Promise<boolean> => {
     setIsSubmitting(true);
     try {
       const result = await submitIntake({
@@ -306,8 +308,10 @@ export const ClientView: React.FC<ClientViewProps> = ({
       } else if (result.skippedDuplicates > 0) {
         showToast('Already in The Queue');
       }
+      return true;
     } catch {
       showToast('Could not add item — try again');
+      return false;
     } finally {
       setIsSubmitting(false);
     }
@@ -440,7 +444,7 @@ export const ClientView: React.FC<ClientViewProps> = ({
             </div>
           </main>
 
-          <InputBar onSubmit={handleIntakeSubmit} isSubmitting={isSubmitting} />
+          <InputBar onSubmit={handleIntakeSubmit} onImageError={showToast} isSubmitting={isSubmitting} />
         </div>
 
         {/* Right Pane (visible on unfolded iPhone Duo / Foldable / iPad & Desktop) */}
@@ -455,6 +459,7 @@ export const ClientView: React.FC<ClientViewProps> = ({
               setAutoFocusReply(false);
             }}
             onAddNote={handleAddNote}
+            onImageError={showToast}
             onDeleteNote={handleDeleteNote}
             onRemoveNoteImage={handleRemoveNoteImage}
             onRemoveScreenshot={handleRemoveScreenshot}
@@ -478,6 +483,7 @@ export const ClientView: React.FC<ClientViewProps> = ({
           setAutoFocusReply(false);
         }}
         onAddNote={handleAddNote}
+        onImageError={showToast}
         onDeleteNote={handleDeleteNote}
         onRemoveNoteImage={handleRemoveNoteImage}
         onRemoveScreenshot={handleRemoveScreenshot}

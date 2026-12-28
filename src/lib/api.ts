@@ -51,6 +51,16 @@ function writeLocalFallback(payload: QueuePayload): void {
   }
 }
 
+/** The server got the request and refused it, so pretending it saved locally would lose it. */
+class RejectedByServerError extends Error {}
+
+/** 404/405 can come from a static host with no Worker, where the local fallback still applies. */
+function assertSaved(res: Response): void {
+  if (res.ok) return;
+  if (res.status === 404 || res.status === 405) throw new Error(`HTTP ${res.status}`);
+  throw new RejectedByServerError(`HTTP ${res.status}`);
+}
+
 export async function fetchQueue(workspaceSlug?: string): Promise<QueuePayload> {
   const query = workspaceSlug ? `?w=${encodeURIComponent(workspaceSlug)}` : '';
   try {
@@ -79,9 +89,10 @@ export async function submitIntake(params: {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    assertSaved(res);
     return (await res.json()) as IntakeResponse;
-  } catch {
+  } catch (err) {
+    if (err instanceof RejectedByServerError) throw err;
     // Static-host offline fallback (e.g. GitHub Pages before Cloudflare Worker is wired)
     const local = readLocalFallback();
     const now = new Date().toISOString();
@@ -260,10 +271,11 @@ export async function addTaskNote(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    assertSaved(res);
     const data = (await res.json()) as { item: QueueItem };
     return data.item;
-  } catch {
+  } catch (err) {
+    if (err instanceof RejectedByServerError) throw err;
     const local = readLocalFallback();
     const idx = local.items.findIndex((i) => i.id === itemId);
     if (idx === -1) throw new Error('Item not found');

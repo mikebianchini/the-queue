@@ -1,18 +1,21 @@
 import React, { useRef, useState } from 'react';
 import { ArrowUp, Camera, Loader2, X } from 'lucide-react';
+import { IMAGE_ERROR_MESSAGE, prepareImage } from '../../lib/prepareImage';
 
 interface InputBarProps {
-  onSubmit: (rawInput: string, screenshotUrl: string | null) => Promise<void>;
+  onSubmit: (rawInput: string, screenshotUrl: string | null) => Promise<boolean>;
+  onImageError: (message: string) => void;
   isSubmitting: boolean;
 }
 
-export const InputBar: React.FC<InputBarProps> = ({ onSubmit, isSubmitting }) => {
+export const InputBar: React.FC<InputBarProps> = ({ onSubmit, onImageError, isSubmitting }) => {
   const [text, setText] = useState('');
   const [screenshotUrl, setScreenshotUrl] = useState<string | null>(null);
+  const [isPreparingImage, setIsPreparingImage] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const canSend = text.trim().length > 0 && !isSubmitting;
+  const canSend = text.trim().length > 0 && !isSubmitting && !isPreparingImage;
 
   const adjustHeight = () => {
     const el = textareaRef.current;
@@ -21,17 +24,18 @@ export const InputBar: React.FC<InputBarProps> = ({ onSubmit, isSubmitting }) =>
     el.style.height = `${Math.min(el.scrollHeight, 112)}px`;
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setScreenshotUrl(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
     e.target.value = '';
+    setIsPreparingImage(true);
+    try {
+      setScreenshotUrl(await prepareImage(file));
+    } catch {
+      onImageError(IMAGE_ERROR_MESSAGE);
+    } finally {
+      setIsPreparingImage(false);
+    }
   };
 
   const handleSubmit = async (e?: React.FormEvent) => {
@@ -44,7 +48,11 @@ export const InputBar: React.FC<InputBarProps> = ({ onSubmit, isSubmitting }) =>
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
     }
-    await onSubmit(payloadText, payloadImage);
+    const sent = await onSubmit(payloadText, payloadImage);
+    if (!sent) {
+      setText(payloadText);
+      setScreenshotUrl(payloadImage);
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -119,7 +127,7 @@ export const InputBar: React.FC<InputBarProps> = ({ onSubmit, isSubmitting }) =>
               adjustHeight();
             }}
             onKeyDown={handleKeyDown}
-            placeholder="Add to The Queue..."
+            placeholder={screenshotUrl ? 'Describe this image to send...' : 'Add to The Queue...'}
             disabled={isSubmitting}
             className="max-h-28 min-h-[36px] flex-1 resize-none bg-transparent py-[7px] text-[15px] leading-[1.35] outline-none placeholder:opacity-55"
             style={{ color: 'var(--text-primary)' }}
@@ -135,7 +143,7 @@ export const InputBar: React.FC<InputBarProps> = ({ onSubmit, isSubmitting }) =>
               color: 'var(--accent-ink-fg)',
             }}
           >
-            {isSubmitting ? (
+            {isSubmitting || isPreparingImage ? (
               <Loader2 size={17} className="animate-spin" />
             ) : (
               <ArrowUp size={18} strokeWidth={2.4} />
