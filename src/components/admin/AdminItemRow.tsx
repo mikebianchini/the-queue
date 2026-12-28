@@ -22,6 +22,7 @@ import {
 import { dispatchToAgentApi, suggestTaskTitle } from '../../lib/api';
 import { formatCompactDateTime } from '../../lib/dateTime';
 import { downloadImage } from '../../lib/downloadImage';
+import { IMAGE_ERROR_MESSAGE, prepareImage } from '../../lib/prepareImage';
 import { buildClaudeCodePrompt } from '../../lib/promptBuilder';
 import { ItemIconBadge } from '../../lib/itemIcon';
 import { ALL_STATUS_ORDER, detectTaskCategory, STATUS_META } from '../../lib/taskMeta';
@@ -204,18 +205,16 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
     }
   };
 
-  const handleAddNoteImageFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAddNoteImageFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async () => {
-      if (typeof reader.result === 'string') {
-        const nextImages = [...notesImages, reader.result];
-        await onUpdate(item.id, { notesImages: nextImages });
-      }
-    };
-    reader.readAsDataURL(file);
     e.target.value = '';
+    try {
+      const dataUrl = await prepareImage(file);
+      await onUpdate(item.id, { notesImages: [...notesImages, dataUrl] });
+    } catch {
+      window.alert(IMAGE_ERROR_MESSAGE);
+    }
   };
 
   const handleRemoveTaskNoteImage = async (index: number) => {
@@ -223,17 +222,16 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
     await onUpdate(item.id, { notesImages: nextImages });
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setReplyImage(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
     e.target.value = '';
+    try {
+      const dataUrl = await prepareImage(file);
+      setReplyImage(dataUrl);
+    } catch {
+      window.alert(IMAGE_ERROR_MESSAGE);
+    }
   };
 
   const handleBuilderReply = async (e: React.FormEvent) => {
@@ -246,6 +244,10 @@ export const AdminItemRow: React.FC<AdminItemRowProps> = ({
     setIsReplying(true);
     try {
       await onAddBuilderNote(item.id, body, image);
+    } catch {
+      setReplyText(body);
+      setReplyImage(image);
+      window.alert('Could not send note. Try again');
     } finally {
       setIsReplying(false);
     }
